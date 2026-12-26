@@ -36,8 +36,8 @@ jobs:
           - { app: node, want: 1 }
           - { app: python, want: 1 }
           - { app: python-safe, want: 0 }
+          - { app: nginx-tls, want: 1 }
           # Not measured before, so either answer is a result.
-          - { app: nginx-tls, want: "" }
           - { app: mariadb, want: "" }
     steps:
       - uses: actions/checkout@v4

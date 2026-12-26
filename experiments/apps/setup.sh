@@ -14,8 +14,9 @@ setup() {
       EXTRA=(--env "KEY=$(cat /tmp/sf-key.pem)" --env "CERT=$(cat /tmp/sf-cert.pem)")
       COMMAND=(sh -c 'echo "$KEY" > /etc/nginx/key.pem; echo "$CERT" > /etc/nginx/cert.pem; echo "server { listen 8443 ssl; ssl_certificate /etc/nginx/cert.pem; ssl_certificate_key /etc/nginx/key.pem; }" > /etc/nginx/conf.d/default.conf; exec nginx -g "daemon off;"') ;;
     mariadb) IMAGE=docker.io/library/mariadb:11.8; 
-      # Stays up when the database ends, so that its log can be read.
-      COMMAND=(sh -c 'docker-entrypoint.sh mariadbd; echo "mariadbd ended with code $?"; sleep 600'); PORT=3306; EXTRA=(--env MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=1) ;;
+      # The image's /run/mysqld is not there in a machine, and the entrypoint stops without it.
+      # The shell stays when the database ends, so that its log can be read.
+      COMMAND=(sh -c 'install -d -o mysql -g mysql /run/mysqld; docker-entrypoint.sh mariadbd; echo "mariadbd ended with code $?"; sleep 600'); PORT=3306; EXTRA=(--env MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=1) ;;
     node) IMAGE=docker.io/library/node:24-slim; COMMAND=(node -e "$(cat "$APPS/server.js")") ;;
     python) IMAGE=docker.io/library/python:3.13-slim; COMMAND=(python -c "$(cat "$APPS/server.py")") ;;
     # Draws from the kernel every time, so it has to pass.

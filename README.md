@@ -6,7 +6,7 @@ Built for the [virtax holiday hackathon](https://virtax.dev/hackathon/), 21 Dece
 
 ## Status
 
-The problem is real, and a first detector exists. On its first run on real virtax it caught Redis, Node.js and Python and passed a safe Python server, but it missed nginx. The fix for that is written and has not run on real virtax yet. There is no repair yet.
+The problem is real, and a first detector exists. On real virtax it catches [Redis, nginx, Node.js and Python](https://github.com/Paulos-ui/selfsame/actions/runs/51942368759) and passes a Python server that only uses safe sources. MariaDB has not been checked yet, because it did not start in my test setup. There is no repair yet.
 
 In [the run of 26 December 2026](https://github.com/Paulos-ui/selfsame/actions/runs/51874488797) on virtax 0.1.21, source and clone were each asked for five new values after the clone was made:
 
