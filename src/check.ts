@@ -1,4 +1,4 @@
-/** The whole check: two twins, the same questions to both, and a verdict. */
+/** The whole check: a rehearsal, two twins, the same questions to both, and a verdict. */
 import type { Client, MachineId, OciMachine } from "virtax";
 import { listenersScript, readListeners, type Listener } from "./inside.ts";
 import { interrogate } from "./probes.ts";
@@ -88,8 +88,8 @@ export async function check(client: Client, machine: MachineId, { draws, probes,
     return { asked, kernel };
   };
 
-  say(`Capturing ${source.name ?? source.id} and starting two twins from that moment`);
-  return withTwins(client, source, signal, async ({ first, second }) => {
+  say(`Capturing ${source.name ?? source.id} and rehearsing in a copy of it`);
+  return withTwins(client, source, signal, question, async ({ first, second }) => {
     say(`Asking both twins for ${draws} values of each kind`);
     // One after the other, so that a clock never reads the same in both.
     const a = await question(first);

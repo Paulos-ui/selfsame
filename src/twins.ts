@@ -1,4 +1,10 @@
-/** Makes two machines from one moment of a running one, cut off from the network, and removes them again. */
+/**
+ * Makes two machines from one moment of a running one, cut off from the network, and removes them again.
+ *
+ * Between the machine and the twins stands a rehearsal: a copy whose programs are used before it is cloned. Some
+ * programs make their random state on first use. Twins of an idle one each make their own and look safe, though a
+ * clone of the same program at work would repeat.
+ */
 import type { Client, Device, DiskId, Machine, NetworkId, OciMachine, OciPoint } from "virtax";
 import { randomBytes } from "node:crypto";
 
@@ -9,7 +15,7 @@ export interface Twins {
 
 export class Refused extends Error {}
 
-export async function withTwins<T>(client: Client, source: Machine, signal: AbortSignal, use: (twins: Twins) => Promise<T>): Promise<T> {
+export async function withTwins<T>(client: Client, source: Machine, signal: AbortSignal, rehearse: (copy: OciMachine) => Promise<unknown>, use: (twins: Twins) => Promise<T>): Promise<T> {
   if (source.kind !== "oci") throw new Refused("Selfsame reads machines made from container images. This one is a full virtual machine.");
   if (source.phase !== "running") throw new Refused(`The machine is ${source.phase}. It has to run to be checked.`);
 
@@ -18,7 +24,7 @@ export async function withTwins<T>(client: Client, source: Machine, signal: Abor
   const machines: OciMachine[] = [];
   const spare = new Set<DiskId>();
   const networks: NetworkId[] = [];
-  let point: OciPoint | undefined;
+  const points: OciPoint[] = [];
 
   const twin = async (at: OciPoint, name: string): Promise<OciMachine> => {
     const devices: Device[] = [];
@@ -42,8 +48,17 @@ export async function withTwins<T>(client: Client, source: Machine, signal: Abor
     return made;
   };
 
+  const capture = async (machine: OciMachine, name: string): Promise<OciPoint> => {
+    const point = await client.machine.capture(machine, { name, labels }, { wait: true, signal });
+    points.unshift(point);
+    return point;
+  };
+
   try {
-    point = await client.machine.capture(source, { name: run, labels }, { wait: true, signal });
+    const rehearsal = await twin(await capture(source, run), "rehearsal");
+    await client.machine.until(rehearsal, "running", { signal });
+    await rehearse(rehearsal);
+    const point = await capture(rehearsal, `${run}-used`);
     const first = await twin(point, "first");
     const second = await twin(point, "second");
     await Promise.all([first, second].map((one) => client.machine.until(one, "running", { signal })));
@@ -62,7 +77,7 @@ export async function withTwins<T>(client: Client, source: Machine, signal: Abor
       ),
     );
     for (const disk of spare) await tidy(disk, () => client.disk.remove(disk));
-    if (point) await tidy(point.id, () => client.point.remove(point!));
+    for (const point of points) await tidy(point.id, () => client.point.remove(point));
     for (const network of networks) await tidy(network, () => client.network.remove(network));
     if (left.length > 0) console.error(`Left behind, with the label selfsame=${run}: ${left.join(", ")}`);
   }

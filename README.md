@@ -6,7 +6,7 @@ Built for the [virtax holiday hackathon](https://virtax.dev/hackathon/), 21 Dece
 
 ## Status
 
-The problem is real, and a first detector exists. It passes its tests against virtax's fake cluster but has not run on a real one yet. There is no repair yet.
+The problem is real, and a first detector exists. On its first run on real virtax it caught Redis, Node.js and Python and passed a safe Python server, but it missed nginx. The fix for that is written and has not run on real virtax yet. There is no repair yet.
 
 In [the run of 26 December 2026](https://github.com/Paulos-ui/selfsame/actions/runs/51874488797) on virtax 0.1.21, source and clone were each asked for five new values after the clone was made:
 
@@ -21,7 +21,7 @@ In [the run of 26 December 2026](https://github.com/Paulos-ui/selfsame/actions/r
 | Python 3.13 | `uuid.uuid4` | 0 of 5 | 0 |
 | Python 3.13 | `secrets.token_hex` | 0 of 5 | 0 |
 
-Values read straight from the kernel never repeated. This is one run with one clone per app.
+Values read straight from the kernel never repeated. [A second run](https://github.com/Paulos-ui/selfsame/actions/runs/51939594223) the same day gave the same counts. Each run makes one clone per app.
 
 ## The detector
 
@@ -34,11 +34,12 @@ node src/cli.ts check MACHINE --probe 'ids=psql -Atc "select gen_random_uuid()"'
 
 It needs Node.js 22.18 or later, and a running machine made from a container image that has `sh`, `cat` and `readlink`.
 
-1. It captures a point of the machine, which pauses it for a moment, and starts two twins from that point. The machine itself is asked nothing.
-2. Each twin gets a network of its own and may send nothing out.
-3. It finds the programs that listen inside, and asks each one in both twins for fresh values: HTTP headers and pages, the TLS handshake, Redis passwords, the MySQL login salt, the SSH key exchange. `--probe` adds a command of your own.
-4. A value that changes from one request to the next, but turns up in both twins, is reported as repeating, with the program that gave it.
-5. The twins, their disks, their networks and the point are removed.
+1. It captures a point of the machine, which pauses it for a moment, and starts a copy from it. The machine itself is asked nothing.
+2. It uses the programs in that copy once, then clones the copy into two twins. Some programs only make their random state on first use, so twins of an idle program would look safe.
+3. Each copy gets a network of its own and may send nothing out.
+4. It finds the programs that listen inside, and asks each one in both twins for fresh values: HTTP headers and pages, the TLS handshake, Redis passwords, the MySQL login salt, the SSH key exchange. `--probe` adds a command of your own.
+5. A value that changes from one request to the next, but turns up in both twins, is reported as repeating, with the program that gave it.
+6. The copies, their disks, their networks and the points are removed.
 
 The exit code is 0 for a pass, 1 when a value repeats, and 2 when nothing could be concluded. A check that found no random value never passes.
 

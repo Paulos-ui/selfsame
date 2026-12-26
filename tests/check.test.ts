@@ -18,13 +18,13 @@ let cluster: Control;
 let client: Client;
 let machine: MachineId;
 const servers: Server[] = [];
-/** Port inside the machine, to the servers that stand for it in the first and the second twin. */
+/** Port inside the machine, to the servers that stand for it in the rehearsal, the first and the second twin. */
 const inside = new Map<number, { program: string; ports: number[] }>();
 let kernel = () => randomUUID() as string;
 const twins: string[] = [];
 const turn = (id: string) => {
   if (!twins.includes(id)) twins.push(id);
-  return twins.indexOf(id) % 2;
+  return twins.indexOf(id) % 3;
 };
 
 async function listen(server: Server): Promise<number> {
@@ -38,6 +38,10 @@ function memory(seed: string): () => string {
   let count = 0;
   return () => createHash("sha256").update(`${seed}${(count += 1)}`).digest("hex");
 }
+
+type Kind = (next: () => string) => Promise<number>;
+/** One server for each copy. What the rehearsal draws must not move the twins on, as their memories are their own. */
+const serve = (kind: Kind, first: () => string, second: () => string, rehearsal = memory("rehearsal")) => Promise.all([rehearsal, first, second].map(kind));
 
 const web = (next: () => string) => listen(createHttp((_, answer) => answer.setHeader("X-Request-Id", next().slice(0, 32)).end(`{"token":"${next()}","build":"5f2c8a9d1e7b4c60"}`)));
 
@@ -105,13 +109,16 @@ after(async () => {
   for (const server of servers) server.close();
 });
 
-const run = (probes: { name: string; command: string }[] = []): Promise<Report> => check(client, machine, { draws: 3, probes, signal: AbortSignal.timeout(50_000), say: () => {} });
+const run = (probes: { name: string; command: string }[] = []): Promise<Report> => {
+  twins.length = 0;
+  return check(client, machine, { draws: 3, probes, signal: AbortSignal.timeout(50_000), say: () => {} });
+};
 
 test("names the programs that repeat, clears the one that does not, and leaves nothing behind", async () => {
   inside.clear();
-  inside.set(80, { program: "node", ports: await Promise.all([web(memory("same")), web(memory("same"))]) });
-  inside.set(6379, { program: "redis-server", ports: await Promise.all([redis(memory("r")), redis(memory("r"))]) });
-  inside.set(3306, { program: "mysqld", ports: await Promise.all([mysql(memory("one")), mysql(memory("two"))]) });
+  inside.set(80, { program: "node", ports: await serve(web, memory("same"), memory("same")) });
+  inside.set(6379, { program: "redis-server", ports: await serve(redis, memory("r"), memory("r")) });
+  inside.set(3306, { program: "mysqld", ports: await serve(mysql, memory("one"), memory("two")) });
   const report = await run();
   const states = Object.fromEntries(report.subjects.map((one) => [one.program, [one.protocol, Object.fromEntries(one.findings.map((f) => [f.label, f.state]))]]));
   assert.deepEqual(states, {
@@ -144,17 +151,31 @@ test("looks inside TLS, at the handshake and at the page", async (t) => {
   if (!pair) return t.skip("no openssl here");
   const secure = (next: () => string) => listen(createHttps(pair, (_, answer) => answer.end(`token=${next()}`)));
   inside.clear();
-  inside.set(443, { program: "shop", ports: await Promise.all([secure(memory("s")), secure(memory("s"))]) });
+  inside.set(443, { program: "shop", ports: await serve(secure, memory("s"), memory("s")) });
   const [shop] = (await run()).subjects;
   assert.equal(shop!.protocol, "https");
   assert.deepEqual(Object.fromEntries(shop!.findings.map((f) => [f.label, f.state])), { "TLS server random": "independent", "TLS key share": "independent", token: "repeated" });
+});
+
+test("catches a program that makes its random state on first use", async () => {
+  // As nginx does: until something is drawn there is no state to copy, and each clone makes its own.
+  let made: string | undefined;
+  const rehearsal = () => memory((made ??= randomUUID()))();
+  const twin = () => {
+    let draw: (() => string) | undefined;
+    return () => (draw ??= memory(made ?? randomUUID()))();
+  };
+  inside.clear();
+  inside.set(8080, { program: "nginx", ports: await serve(web, twin(), twin(), rehearsal) });
+  const report = await run();
+  assert.equal(report.verdict, "fail");
 });
 
 test("a connection that breaks is said to have broken", async () => {
   inside.clear();
   const report = await run();
   assert.equal(report.verdict, "inconclusive");
-  inside.set(9, { program: "gone", ports: [1, 1] });
+  inside.set(9, { program: "gone", ports: [1, 1, 1] });
   const [gone] = (await run()).subjects;
   assert.match(gone!.note!, /broke|understands/);
 });

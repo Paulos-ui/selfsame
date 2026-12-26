@@ -12,6 +12,8 @@
 - **Go:** Redis, nginx, Node.js and Python all repeated values in a clone, and both controls held (run 51874488797). The detector is next.
 - **Detector:** compares two twins of one point instead of a twin with its source, so a machine in use is never asked anything.
 - **Reaching the twins:** virtax's tunnel, which needs no network, so the twins can be cut off completely and nothing is installed in them.
+- **First real run (51939594225):** Redis, Node.js and Python were caught and the safe Python server passed. nginx was cleared although the clone experiment shows it repeats. MariaDB stopped before it listened, so it was not checked.
+- **Rehearsal:** the likely reason for the nginx miss is that nothing had been drawn from it before the capture, so each twin made its own random state. The detector now uses the programs in a copy first and makes the twins from that copy.
 - **Language:** TypeScript with the official SDK, run by Node.js as it is. Its fake cluster lets the whole check be tested without a server.
 
 ## Entries closest to this one

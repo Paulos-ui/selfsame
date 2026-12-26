@@ -18,7 +18,7 @@ machine=$(vx machine create "$boot" --name "$c" --memory 1G --net "eth0=$net" ${
 hex=$(printf '%04X' "$PORT")
 for i in $(seq 90); do
   vx machine exec "$machine" -- sh -c "cat /proc/net/tcp /proc/net/tcp6 | grep -q ':$hex [0-9A-F:]* 0A'" 2>/dev/null && break
-  [ "$i" -lt 90 ] || { echo "$c never listened on port $PORT" >&2; vx machine logs "$machine" --tail 30 >&2; exit 2; }
+  [ "$i" -lt 90 ] || { echo "$c never listened on port $PORT" >&2; vx machine logs "$machine" --tail 60 >&2 || true; exit 2; }
   sleep 1
 done
 
