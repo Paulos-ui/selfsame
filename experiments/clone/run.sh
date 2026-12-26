@@ -70,7 +70,7 @@ run_case() {
   frozen=$(vx point get "$point" --json | jq -er '.disks[] | select(.name == "boot") | .disk')
   copy=$(vx disk copy "$frozen" --name "sf-$c-clone" --json | id)
   vx disk wait "$copy"
-  clone=$(vx machine create "$copy" --point "$point" --name "sf-$c-clone" --memory 512M --net "eth0=$NET" --wait --json | id)
+  clone=$(vx machine create "$copy" --point "$point" --name "sf-$c-clone" --net "eth0=$NET" --wait --json | id)
 
   draw "$c" "$source" "$DRAWS" > "$dir/source.tsv"
   draw "$c" "$clone" "$DRAWS" > "$dir/clone.tsv"
