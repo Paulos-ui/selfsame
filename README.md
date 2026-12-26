@@ -6,7 +6,22 @@ Built for the [virtax holiday hackathon](https://virtax.dev/hackathon/), 21 Dece
 
 ## Status
 
-Only the first experiment exists. It asks whether the problem is real for ordinary apps on virtax, before any tool is built. Results are added here once a run has produced them.
+Only the first experiment exists, and it shows the problem is real. There is no tool yet.
+
+In [the run of 26 December 2026](https://github.com/Paulos-ui/selfsame/actions/runs/51874488797) on virtax 0.1.21, source and clone were each asked for five new values after the clone was made:
+
+| App | Value | Same in clone | Same in separate machine |
+|---|---|---|---|
+| Redis 8 | `ACL GENPASS` | 5 of 5 | 0 |
+| nginx 1.29 | `$request_id` | 5 of 5 | 0 |
+| Node.js 24 | `crypto.randomUUID` | 5 of 5 | 0 |
+| Node.js 24 | `crypto.randomBytes` | 5 of 5 | 0 |
+| Node.js 24 | `Math.random` | 5 of 5 | 0 |
+| Python 3.13 | `random.getrandbits` | 5 of 5 | 0 |
+| Python 3.13 | `uuid.uuid4` | 0 of 5 | 0 |
+| Python 3.13 | `secrets.token_hex` | 0 of 5 | 0 |
+
+Values read straight from the kernel never repeated. This is one run with one clone per app.
 
 ## The experiment
 
