@@ -6,17 +6,7 @@ cd "$(dirname "$0")"
 OUT=${OUT:-$PWD/results}
 mkdir -p "$OUT"
 c=$1
-case $c in
-  nginx | nginx-tls) flags=(--service selfsame) ;;
-  redis) flags=(redis-server) ;;
-  node) flags=(node) ;;
-  python) flags=(python3.13) ;;
-  *) echo "no repair for: $c" >&2; exit 2 ;;
-esac
-if [ "${flags[0]}" != --service ]; then
-  # These have no way to reload, so init starts them again. What they held in memory is lost.
-  flags=(--service selfsame --config "selfsame={\"programs\":[{\"program\":\"${flags[0]}\",\"how\":\"restart\"}]}" --when-it-ends restart)
-fi
+repair_flags "$c"
 
 check() { # name expected
   local code=0
@@ -31,7 +21,7 @@ start "$c" "$c-before"
 check before 1
 vx machine stop "$MACHINE" --wait >/dev/null
 
-start "$c" "$c-after" "${flags[@]}"
+start "$c" "$c-after" "${FLAGS[@]}"
 check after 0
 
 # One clone by hand, to read what the repair says it did and how long it took.

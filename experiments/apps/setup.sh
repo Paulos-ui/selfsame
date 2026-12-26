@@ -27,14 +27,29 @@ setup() {
 
 id() { jq -er .id; }
 
-# start CASE NAME [FLAGS...]: runs what setup chose in a machine of its own, waits until it listens, and sets MACHINE.
+# Sets FLAGS to what a machine of this case needs to be repaired.
+repair_flags() {
+  local program
+  case $1 in
+    nginx | nginx-tls) FLAGS=(--service selfsame); return ;;
+    redis) program=redis-server ;;
+    node) program=node ;;
+    python) program=python3.13 ;;
+    *) echo "no repair for: $1" >&2; return 2 ;;
+  esac
+  # These have no way to reload, so init starts them again. What they held in memory is lost.
+  FLAGS=(--service selfsame --config "selfsame={\"programs\":[{\"program\":\"$program\",\"how\":\"restart\"}]}" --when-it-ends restart)
+}
+
+# start CASE NAME [FLAGS...]: runs what setup chose in a machine of its own, waits until it listens, and sets MACHINE and NETWORK.
+# Its address is ADDRESS, when that is set.
 start() {
-  local c=$1 name=$2 net boot hex i
+  local c=$1 name=$2 boot hex i
   shift 2
-  net=$(vx network create --name "app-$name" --json | id)
+  NETWORK=$(vx network create --name "app-$name" --json | id)
   boot=$(vx disk from-image "$IMAGE" --name "app-$name" --json | id)
   vx disk wait "$boot"
-  MACHINE=$(vx machine create "$boot" --name "$name" --memory 1G --net "eth0=$net" ${EXTRA[@]+"${EXTRA[@]}"} "$@" --wait --json -- "${COMMAND[@]}" | id)
+  MACHINE=$(vx machine create "$boot" --name "$name" --memory 1G --net "eth0=$NETWORK${ADDRESS:+:$ADDRESS}" ${EXTRA[@]+"${EXTRA[@]}"} "$@" --wait --json -- "${COMMAND[@]}" | id)
   hex=$(printf '%04X' "$PORT")
   for i in $(seq 90); do
     vx machine exec "$MACHINE" -- sh -c "cat /proc/net/tcp /proc/net/tcp6 | grep -q ':$hex [0-9A-F:]* 0A'" 2>/dev/null && return

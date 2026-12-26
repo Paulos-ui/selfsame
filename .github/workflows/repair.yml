@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [repair/**, src/**, experiments/repair/**, experiments/apps/**, package*.json, .github/actions/**, .github/workflows/repair.yml]
+    paths: [repair/**, src/**, experiments/repair/**, experiments/window/**, experiments/apps/**, package*.json, .github/actions/**, .github/workflows/repair.yml]
 permissions:
   contents: read
 concurrency:
@@ -66,6 +66,10 @@ jobs:
         with: { repair-image: "${{ steps.image.outputs.name }}" }
       - name: Before and after for ${{ matrix.app }}
         run: bash experiments/repair/run.sh ${{ matrix.app }}
+      - name: What a clone of ${{ matrix.app }} says before its repair is done
+        # Its own step, so that a failed repair does not hide it. TLS adds nothing here: the program is the same.
+        if: ${{ !cancelled() && matrix.app != 'nginx-tls' }}
+        run: bash experiments/window/run.sh ${{ matrix.app }}
       - name: Show the reports
         if: always()
         run: |
@@ -73,6 +77,7 @@ jobs:
             [ -f "$f" ] || continue
             { echo '```'; cat "$f"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           done
+          cat experiments/window/results/*.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
       - name: What virtax logged
         if: failure()
         run: sudo journalctl --no-pager -u 'virtax*' -n 150
@@ -80,5 +85,7 @@ jobs:
         if: always()
         with:
           name: repair-${{ matrix.app }}
-          path: experiments/repair/results
+          path: |
+            experiments/repair/results
+            experiments/window/results
           if-no-files-found: ignore

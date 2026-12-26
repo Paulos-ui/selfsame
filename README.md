@@ -42,7 +42,7 @@ vx machine create ... --service selfsame --when-it-ends restart \
   --config 'selfsame={"programs":[{"program":"redis-server","how":"restart"}]}'
 ```
 
-Not measured yet: whether a clone can answer a request before its repair is done. Virtax gives a hook five seconds, then lets the clone go on without it.
+Not measured yet: whether a clone can answer a request before its repair is done. [A test for it](experiments/window) knocks on the clone's address from before the clone exists and compares each answer with what the source said next. Virtax gives a hook five seconds, then lets the clone go on without it.
 
 ## The detector
 
