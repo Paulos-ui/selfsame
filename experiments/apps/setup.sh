@@ -13,7 +13,7 @@ setup() {
       openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=localhost -keyout /tmp/sf-key.pem -out /tmp/sf-cert.pem 2>/dev/null
       EXTRA=(--env "KEY=$(cat /tmp/sf-key.pem)" --env "CERT=$(cat /tmp/sf-cert.pem)")
       COMMAND=(sh -c 'echo "$KEY" > /etc/nginx/key.pem; echo "$CERT" > /etc/nginx/cert.pem; echo "server { listen 8443 ssl; ssl_certificate /etc/nginx/cert.pem; ssl_certificate_key /etc/nginx/key.pem; }" > /etc/nginx/conf.d/default.conf; exec nginx -g "daemon off;"') ;;
-    mariadb) IMAGE=docker.io/library/mariadb:11.8; 
+    mariadb) IMAGE=docker.io/library/mariadb:11.8
       # The image's /run/mysqld is not there in a machine, and the entrypoint stops without it.
       # The shell stays when the database ends, so that its log can be read.
       COMMAND=(sh -c 'install -d -o mysql -g mysql /run/mysqld; docker-entrypoint.sh mariadbd; echo "mariadbd ended with code $?"; sleep 600'); PORT=3306; EXTRA=(--env MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=1) ;;
@@ -23,4 +23,24 @@ setup() {
     python-safe) IMAGE=docker.io/library/python:3.13-slim; COMMAND=(python -c "$(grep -v getrandbits "$APPS/server.py" | sed 's/^import random, /import /')") ;;
     *) echo "unknown case: $1" >&2; return 2 ;;
   esac
+}
+
+id() { jq -er .id; }
+
+# start CASE NAME [FLAGS...]: runs what setup chose in a machine of its own, waits until it listens, and sets MACHINE.
+start() {
+  local c=$1 name=$2 net boot hex i
+  shift 2
+  net=$(vx network create --name "app-$name" --json | id)
+  boot=$(vx disk from-image "$IMAGE" --name "app-$name" --json | id)
+  vx disk wait "$boot"
+  MACHINE=$(vx machine create "$boot" --name "$name" --memory 1G --net "eth0=$net" ${EXTRA[@]+"${EXTRA[@]}"} "$@" --wait --json -- "${COMMAND[@]}" | id)
+  hex=$(printf '%04X' "$PORT")
+  for i in $(seq 90); do
+    vx machine exec "$MACHINE" -- sh -c "cat /proc/net/tcp /proc/net/tcp6 | grep -q ':$hex [0-9A-F:]* 0A'" 2>/dev/null && return
+    sleep 1
+  done
+  echo "$c never listened on port $PORT" >&2
+  vx machine logs "$MACHINE" --tail 60 >&2 || true
+  return 2
 }

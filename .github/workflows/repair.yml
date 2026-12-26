@@ -1,0 +1,84 @@
+# Runs each app with and without the repair on real virtax machines, one app per runner.
+name: repair
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [repair/**, src/**, experiments/repair/**, experiments/apps/**, package*.json, .github/actions/**, .github/workflows/repair.yml]
+permissions:
+  contents: read
+concurrency:
+  group: repair-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    defaults:
+      run: { working-directory: repair }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: repair/go.mod, cache: false }
+      - run: test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+      - run: CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o selfsame-repair .
+      - uses: actions/upload-artifact@v4
+        with: { name: selfsame-repair, path: repair/selfsame-repair }
+
+  repair:
+    needs: build
+    name: repair ${{ matrix.app }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [nginx, nginx-tls, redis, node, python]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with: { name: selfsame-repair, path: repair }
+      - name: Serve the repair's image on this runner
+        id: image
+        run: |
+          address=$(ip -4 route get 1.1.1.1 | sed -nE 's/.* src ([^ ]+).*/\1/p')
+          mkdir -p ~/registry
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj "/CN=$address" \
+            -addext "subjectAltName=IP:$address" -keyout ~/registry/key.pem -out ~/registry/cert.pem
+          sudo cp ~/registry/cert.pem /usr/local/share/ca-certificates/selfsame-test.crt
+          sudo update-ca-certificates
+          sudo systemctl restart docker
+          docker run -d --name registry -p 5000:5000 -v ~/registry:/certs:ro \
+            -e REGISTRY_HTTP_TLS_CERTIFICATE=/certs/cert.pem -e REGISTRY_HTTP_TLS_KEY=/certs/key.pem registry:2
+          chmod +x repair/selfsame-repair
+          docker build -t "$address:5000/selfsame-repair:test" repair
+          for i in $(seq 20); do curl -fsS "https://$address:5000/v2/" && break; sleep 1; done
+          docker push "$address:5000/selfsame-repair:test"
+          echo "name=$address:5000/selfsame-repair:test" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/virtax
+        with: { repair-image: "${{ steps.image.outputs.name }}" }
+      - name: Before and after for ${{ matrix.app }}
+        run: bash experiments/repair/run.sh ${{ matrix.app }}
+      - name: Show the reports
+        if: always()
+        run: |
+          for f in experiments/repair/results/*.txt; do
+            [ -f "$f" ] || continue
+            { echo '```'; cat "$f"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: What virtax logged
+        if: failure()
+        run: sudo journalctl --no-pager -u 'virtax*' -n 150
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: repair-${{ matrix.app }}
+          path: experiments/repair/results
+          if-no-files-found: ignore

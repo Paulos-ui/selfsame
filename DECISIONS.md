@@ -15,6 +15,9 @@
 - **First real run (51939594225):** Redis, Node.js and Python were caught and the safe Python server passed. nginx was cleared although the clone experiment shows it repeats. MariaDB stopped before it listened, so it was not checked.
 - **Rehearsal:** the likely reason for the nginx miss is that nothing had been drawn from it before the capture, so each twin made its own random state. The detector now uses the programs in a copy first and makes the twins from that copy.
 - **Second real run (51942368759):** with the rehearsal, nginx is caught. nginx with TLS repeats the server random of the handshake, 5 of 5, while its key share differs. MariaDB's entrypoint stopped because `/run/mysqld` was missing in the machine, so the test setup now makes it.
+- **Third real run (51943134843):** all seven cases came out as expected. MariaDB starts now and its login salt differs between the twins.
+- **Repair:** a guest service told of `after-start-from-point`. nginx is reloaded, which replaces its workers and keeps connections. Redis, Node.js and Python have no such reload, so they are restarted by init, only when the config asks, and lose what they held in memory.
+- **Repair in Go, standard library only:** a guest service has to be one static program, and init's two calls are too small to need a gRPC library.
 - **Language:** TypeScript with the official SDK, run by Node.js as it is. Its fake cluster lets the whole check be tested without a server.
 
 ## Entries closest to this one
