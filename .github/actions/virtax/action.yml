@@ -1,0 +1,35 @@
+# Installs a single-node virtax on the runner and points vx at it.
+name: virtax
+description: A single-node virtax on this runner
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VIRTAX_VERSION: 0.1.21
+        # From SHA256SUMS of that release
+        INSTALLER_SHA256: dbb0571fd39cd406c2f942604082dab9ca03817319a75e8f544c7a84ae52b7fb
+      run: |
+        sudo systemctl start ssh
+        install -d -m 700 ~/.ssh
+        ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519
+        cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+        chmod 600 ~/.ssh/authorized_keys
+        route=$(ip -4 route get 1.1.1.1)
+        card=$(sed -nE 's/.* dev ([^ ]+).*/\1/p' <<< "$route")
+        address=$(sed -nE 's/.* src ([^ ]+).*/\1/p' <<< "$route")
+        ssh-keyscan "$address" >> ~/.ssh/known_hosts 2>/dev/null
+        sudo sysctl -w net.ipv4.conf.all.rp_filter=2
+        mkdir ~/cluster && cd ~/cluster
+        curl -fsSL --retry 3 -o virtax-install "https://storage.googleapis.com/virtax-releases/releases/$VIRTAX_VERSION/virtax-install-linux-x86_64"
+        echo "$INSTALLER_SHA256  virtax-install" | sha256sum -c
+        chmod +x virtax-install
+        ./virtax-install init --example single-node
+        sed -i -E "s/^( *ssh = ).*/\1\"$USER@$address\"/; s/^( *at = ).*/\1\"$address\"/; s/192\.0\.2\.10/$address/g; s/^( *outside = ).*/\1\"$card\"/; s/^( *version = ).*/\1\"$VIRTAX_VERSION\"/; s/^( *size = ).*/\1\"48GiB\"/" cluster.toml
+        grep -vE '^ *(#|$)' cluster.toml
+        ./virtax-install up cluster.toml
+        echo "::add-mask::$(cat .virtax-state/api-key)"
+        curl -fsSL https://storage.googleapis.com/virtax-releases/install-vx.sh | sh
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        echo "VIRTAX_API=$address" >> "$GITHUB_ENV"
+        echo "VIRTAX_API_KEY=$(cat .virtax-state/api-key)" >> "$GITHUB_ENV"

@@ -10,6 +10,9 @@
 - **Go or stop:** if no ordinary app repeats a value in a clone by the end of 27 December, the idea is dropped.
 - **Where it runs:** virtax on GitHub's public runners, to avoid renting a server.
 - **Go:** Redis, nginx, Node.js and Python all repeated values in a clone, and both controls held (run 51874488797). The detector is next.
+- **Detector:** compares two twins of one point instead of a twin with its source, so a machine in use is never asked anything.
+- **Reaching the twins:** virtax's tunnel, which needs no network, so the twins can be cut off completely and nothing is installed in them.
+- **Language:** TypeScript with the official SDK, run by Node.js as it is. Its fake cluster lets the whole check be tested without a server.
 
 ## Entries closest to this one
 

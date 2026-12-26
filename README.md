@@ -6,7 +6,7 @@ Built for the [virtax holiday hackathon](https://virtax.dev/hackathon/), 21 Dece
 
 ## Status
 
-Only the first experiment exists, and it shows the problem is real. There is no tool yet.
+The problem is real, and a first detector exists. It passes its tests against virtax's fake cluster but has not run on a real one yet. There is no repair yet.
 
 In [the run of 26 December 2026](https://github.com/Paulos-ui/selfsame/actions/runs/51874488797) on virtax 0.1.21, source and clone were each asked for five new values after the clone was made:
 
@@ -22,6 +22,31 @@ In [the run of 26 December 2026](https://github.com/Paulos-ui/selfsame/actions/r
 | Python 3.13 | `secrets.token_hex` | 0 of 5 | 0 |
 
 Values read straight from the kernel never repeated. This is one run with one clone per app.
+
+## The detector
+
+```sh
+npm ci --ignore-scripts
+export VIRTAX_API=... VIRTAX_API_KEY=...
+node src/cli.ts check MACHINE
+node src/cli.ts check MACHINE --probe 'ids=psql -Atc "select gen_random_uuid()"'
+```
+
+It needs Node.js 22.18 or later, and a running machine made from a container image that has `sh`, `cat` and `readlink`.
+
+1. It captures a point of the machine, which pauses it for a moment, and starts two twins from that point. The machine itself is asked nothing.
+2. Each twin gets a network of its own and may send nothing out.
+3. It finds the programs that listen inside, and asks each one in both twins for fresh values: HTTP headers and pages, the TLS handshake, Redis passwords, the MySQL login salt, the SSH key exchange. `--probe` adds a command of your own.
+4. A value that changes from one request to the next, but turns up in both twins, is reported as repeating, with the program that gave it.
+5. The twins, their disks, their networks and the point are removed.
+
+The exit code is 0 for a pass, 1 when a value repeats, and 2 when nothing could be concluded. A check that found no random value never passes.
+
+It cannot see:
+
+- programs that do not listen on a port, unless a `--probe` asks them
+- a random value that stays the same inside each twin, such as a token made once at start. It looks like a setting, so the JSON report lists it as constant
+- values built by a program from a counter in a way that looks random. They are reported as repeating
 
 ## The experiment
 
@@ -43,10 +68,12 @@ bash experiments/clone/run.sh
 CASES=redis bash experiments/clone/run.sh
 ```
 
-[The workflow](.github/workflows/clone-experiment.yml) installs virtax on a GitHub runner and runs all four.
+[The workflow](.github/workflows/clone-experiment.yml) installs virtax on a GitHub runner and runs all four. [Another](.github/workflows/detector.yml) runs the detector on the same apps, on nginx with TLS, on MariaDB, and on a Python server that has to pass.
 
 ## Tests
 
 ```sh
+npm run check
+npm test
 python3 tests/test_report.py
 ```

@@ -1,0 +1,64 @@
+# Runs the detector on real virtax machines, one app per runner.
+name: detector
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [src/**, tests/**, experiments/detect/**, experiments/apps/**, package*.json, tsconfig.json, .github/actions/**, .github/workflows/detector.yml]
+permissions:
+  contents: read
+concurrency:
+  group: detector-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm test
+      - run: python3 tests/test_report.py
+
+  check:
+    name: check ${{ matrix.app }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: redis, want: 1 }
+          - { app: nginx, want: 1 }
+          - { app: node, want: 1 }
+          - { app: python, want: 1 }
+          - { app: python-safe, want: 0 }
+          # Not measured before, so either answer is a result.
+          - { app: nginx-tls, want: "" }
+          - { app: mariadb, want: "" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --ignore-scripts
+      - uses: ./.github/actions/virtax
+      - name: Check ${{ matrix.app }}
+        run: bash experiments/detect/run.sh ${{ matrix.app }} ${{ matrix.want }}
+      - name: Show the report
+        if: always()
+        run: |
+          [ -f experiments/detect/results/${{ matrix.app }}.txt ] || exit 0
+          { echo '```'; cat experiments/detect/results/${{ matrix.app }}.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: What virtax logged
+        if: failure()
+        run: sudo journalctl --no-pager -u 'virtax*' -n 120
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-${{ matrix.app }}
+          path: experiments/detect/results
+          if-no-files-found: ignore

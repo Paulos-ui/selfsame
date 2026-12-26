@@ -10,20 +10,9 @@ OUT=${OUT:-results}
 DRAWS=${DRAWS:-5}
 CASES=${CASES:-redis nginx node python}
 mkdir -p "$OUT"
+. ../apps/setup.sh
 
 id() { jq -er .id; }
-
-# What each machine runs. redis and nginx are the official images; nginx only gets a config that prints its own request id.
-setup() {
-  case $1 in
-    redis) IMAGE=docker.io/library/redis:8; COMMAND=(redis-server --save "") ;;
-    nginx) IMAGE=docker.io/library/nginx:1.29
-      COMMAND=(sh -c 'echo "server { listen 8080; location / { return 200 \"\$request_id\\n\"; } }" > /etc/nginx/conf.d/default.conf; exec nginx -g "daemon off;"') ;;
-    node) IMAGE=docker.io/library/node:24-slim; COMMAND=(node -e "$(cat apps/server.js)") ;;
-    python) IMAGE=docker.io/library/python:3.13-slim; COMMAND=(python -c "$(cat apps/server.py)") ;;
-    *) echo "unknown case: $1" >&2; return 2 ;;
-  esac
-}
 
 # One draw, as lines of "label<TAB>value". Runs inside the machine, against the process that was already running.
 draw_script() {
