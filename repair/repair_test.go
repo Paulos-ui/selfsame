@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -92,6 +93,21 @@ func TestRestartKillsAFirstProcessThatIgnoresTerm(t *testing.T) {
 		t.Fatal(err)
 	}
 	if sent[0] != syscall.SIGKILL {
+		t.Fatalf("sent %v", sent)
+	}
+}
+
+// As Node.js does: it handles the first TERM by dropping its handler and sending TERM to itself, which does nothing.
+func TestRestartEndsAProgramThatDropsItsHandler(t *testing.T) {
+	old := process{pid: 7, parent: 1, name: "node", born: 5, first: true, caught: caughtTerm, ports: []int{8080}}
+	dropped := old
+	dropped.caught = 0
+	again := process{pid: 9, parent: 1, name: "node", born: 60, first: true, caught: caughtTerm, ports: []int{8080}}
+	var sent []syscall.Signal
+	if err := acts(&sent, []process{old}, []process{old}, []process{dropped}, []process{dropped}, []process{again}).renew(Rule{"node", "restart"}, time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(sent, []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL}) {
 		t.Fatalf("sent %v", sent)
 	}
 }

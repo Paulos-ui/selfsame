@@ -74,8 +74,7 @@ func (m machine) renew(rule Rule, until time.Time) error {
 		signal := syscall.SIGHUP
 		if rule.How == "restart" {
 			signal = syscall.SIGTERM
-			// The kernel drops a TERM that process 1 of a namespace does not handle. Nothing would have run on it anyway.
-			if head.first && !head.handles(int(signal)) {
+			if deaf(head) {
 				signal = syscall.SIGKILL
 			}
 		} else if !head.handles(int(signal)) {
@@ -85,10 +84,20 @@ func (m machine) renew(rule Rule, until time.Time) error {
 			return err
 		}
 	}
+	killed := map[int]bool{}
 	for {
 		now, err := m.look()
 		if err != nil {
 			return err
+		}
+		for _, p := range now {
+			// Node.js handles TERM once, to tidy up, then sends it to itself again without a handler, and stays.
+			if rule.How == "restart" && !killed[p.pid] && deaf(p) && slices.ContainsFunc(old, func(o process) bool { return same(o, p) && !deaf(o) }) {
+				killed[p.pid] = true
+				if err := m.send(p.pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+					return err
+				}
+			}
 		}
 		waiting := ""
 		for _, head := range old {
@@ -110,6 +119,10 @@ func (m machine) renew(rule Rule, until time.Time) error {
 		m.pause()
 	}
 }
+
+// deaf tells of a program that TERM cannot end: the kernel drops one that process 1 of a namespace does not handle.
+// Nothing of the program would have run on it anyway, so ending it with KILL takes nothing from it.
+func deaf(p process) bool { return p.first && !p.handles(int(syscall.SIGTERM)) }
 
 func same(a, b process) bool { return a.pid == b.pid && a.born == b.born }
 

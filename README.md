@@ -6,7 +6,7 @@ Built for the [virtax holiday hackathon](https://virtax.dev/hackathon/), 21 Dece
 
 ## Status
 
-The problem is real, and a first detector exists. On real virtax it catches [Redis, nginx, Node.js and Python](https://github.com/Paulos-ui/selfsame/actions/runs/51943134843) and passes a Python server that only uses safe sources. MariaDB 11.8 passed too: its login salt differs in each clone. A first [repair](repair) is written. It passes its own tests and has not run on real virtax yet.
+The problem is real, and a first detector exists. On real virtax it catches [Redis, nginx, Node.js and Python](https://github.com/Paulos-ui/selfsame/actions/runs/51943134843) and passes a Python server that only uses safe sources. MariaDB 11.8 passed too: its login salt differs in each clone. A first [repair](repair) works on nginx, Redis and Python. Node.js still has a case where it does not restart; the fix for that has not run on real virtax yet.
 
 In [the run of 26 December 2026](https://github.com/Paulos-ui/selfsame/actions/runs/51874488797) on virtax 0.1.21, source and clone were each asked for five new values after the clone was made:
 
@@ -22,6 +22,27 @@ In [the run of 26 December 2026](https://github.com/Paulos-ui/selfsame/actions/r
 | Python 3.13 | `secrets.token_hex` | 0 of 5 | 0 |
 
 Values read straight from the kernel never repeated. [A second run](https://github.com/Paulos-ui/selfsame/actions/runs/51939594223) the same day gave the same counts. Each run makes one clone per app.
+
+## The repair
+
+`repair/` is a virtax guest service. Init tells it when a machine has started from a point, and it gives the programs inside new random state. In [its first real run](https://github.com/Paulos-ui/selfsame/actions/runs/51994342149) each app was checked without it and with it:
+
+| App | How | Without | With | Took, in one clone |
+|---|---|---|---|---|
+| nginx 1.29 | reload | repeats | differs | 229 ms |
+| nginx 1.29 with TLS | reload | repeats | differs | 261 ms |
+| Python 3.13 | restart | repeats | differs | 1.3 s |
+| Redis 8 | restart | repeats | differs | 1.5 s |
+| Node.js 24 | restart | repeats | differs, but one clone was not renewed | gave up after 4.5 s |
+
+A reload keeps nginx's open connections. **A restart loses what the program held only in memory**, so it happens only when the service's config names the program, and the machine needs `--when-it-ends restart`:
+
+```sh
+vx machine create ... --service selfsame --when-it-ends restart \
+  --config 'selfsame={"programs":[{"program":"redis-server","how":"restart"}]}'
+```
+
+Not measured yet: whether a clone can answer a request before its repair is done. Virtax gives a hook five seconds, then lets the clone go on without it.
 
 ## The detector
 
