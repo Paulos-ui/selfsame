@@ -74,7 +74,7 @@ Without that call the source goes on by itself when the time is over. What it co
 
 - The source answers nothing from the start of the capture until the release: 331 to 579 ms in that run, one capture per app.
 - A clone's first answer comes later, by about 0.4 s for nginx and 1.4 to 1.7 s for the programs that restart.
-- A clone's programs that are set to restart end at once, without a chance to save.
+- A clone's programs that are set to restart end at once, without a chance to save. For nginx, connections that were open at the capture are cut in the clone.
 - A clone's program that cannot be renewed stays stopped, as no answer is better than a copied one.
 - If the capture, or a clone's start, takes longer than the hold, a clone may go on before its repair.
 
