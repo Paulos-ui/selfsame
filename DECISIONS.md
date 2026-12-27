@@ -22,6 +22,7 @@
 - **Second repair run (51998302171):** all five apps repeat without the repair and differ with it, and every clone made by hand was renewed. Node.js took 1447 ms.
 - **First early-answer run (52149382166):** repaired clones of nginx, Node.js and Redis gave copied values for 0.1 to 0.5 s before the repair was done. Python came out invalid because its test app listened on 127.0.0.1; it now listens on every address. Idea for closing the gap: stop the programs in `before-capture`, and let them go on in a clone only once renewed. Open question: how the source, which was stopped too, knows that it may go on.
 - **Holding the programs:** SIGSTOP in `before-capture`, then a restart with KILL or a reload that never wakes the old workers. The source is let go by a call from outside, `/selfsame.Repair/Release`, because inside the machine nothing tells it from its clone at that moment, and a timer alone would run in the clone too. The time limit is only for a release that never comes. It counts naps and not the clock, which may leap in a clone. Off by default, since the source stands still meanwhile.
+- **First run with holding (52157238680):** none of 12 held clones gave a copied value, in 24,837 answers, and none shared a value with another. The repair alone was late again, by 0.2 to 0.5 s. The source stood still for 331 to 579 ms.
 - **Language:** TypeScript with the official SDK, run by Node.js as it is. Its fake cluster lets the whole check be tested without a server.
 
 ## Entries closest to this one

@@ -44,19 +44,20 @@ vx machine create ... --service selfsame --when-it-ends restart \
   --config 'selfsame={"programs":[{"program":"redis-server","how":"restart"}]}'
 ```
 
-**A repaired clone still gives copied values before its repair is done.** [A test](experiments/window) knocks on the clone's address from before the clone exists and compares each answer with what the source said next. In [its first run](https://github.com/Paulos-ui/selfsame/actions/runs/52149382166), with three clones per app:
+**By itself, the repair is late: a clone gives copied values until it is done.** [A test](experiments/window) knocks on the clone's address from before the clone exists and compares each answer with what the source said next. In [this run](https://github.com/Paulos-ui/selfsame/actions/runs/52157238680), with three clones for each way:
 
-| App | Copied values for | Copied answers per clone | Then no answer for |
+| App | Without repair | Repair alone | Programs held for the capture |
 |---|---|---|---|
-| nginx 1.29 | 457 to 465 ms | 89 to 91 | none |
-| Node.js 24 | 400 to 413 ms | 95 to 99 | 1.4 s |
-| Redis 8 | 108 to 114 ms | 27 or 28 | 1.3 s |
+| nginx 1.29 | copied to the end | copied for 493 to 514 ms | none copied in 6,809 answers |
+| Node.js 24 | copied to the end | copied for 197 to 198 ms | none copied in 6,135 answers |
+| Python 3.13 | copied to the end | copied for 204 to 207 ms | none copied in 5,993 answers |
+| Redis 8 | copied to the end | copied for 254 to 271 ms | none copied in 5,900 answers |
 
-Times count from the clone's first answer. The clones without the repair gave only copied values until the test stopped. Python is not measured: my test app listened only inside its own machine. Virtax gives a hook five seconds, then lets the clone go on without it.
+Times count from the clone's first answer. The held clones shared no value with each other either. Virtax gives a hook five seconds, then lets the clone go on without it.
 
 ### Holding the programs for a capture
 
-This is meant to close that gap. It is built and passes its own tests, but **has not run on real virtax yet**. It is off unless the config asks, with the longest time in milliseconds that the programs may stand still:
+This closes that gap. It is off unless the config asks, with the longest time in milliseconds that the programs may stand still:
 
 ```sh
 --config 'selfsame={"hold":5000,"programs":[{"program":"redis-server","how":"restart"}]}'
@@ -71,7 +72,8 @@ vx machine call "$SOURCE" selfsame /selfsame.Repair/Release < /dev/null
 
 Without that call the source goes on by itself when the time is over. What it costs:
 
-- The source answers nothing from the start of the capture until the release.
+- The source answers nothing from the start of the capture until the release: 331 to 579 ms in that run, one capture per app.
+- A clone's first answer comes later, by about 0.4 s for nginx and 1.4 to 1.7 s for the programs that restart.
 - A clone's programs that are set to restart end at once, without a chance to save.
 - A clone's program that cannot be renewed stays stopped, as no answer is better than a copied one.
 - If the capture, or a clone's start, takes longer than the hold, a clone may go on before its repair.
