@@ -11,11 +11,14 @@ block=10.64.77
 [ "$c" != redis ] || kind=redis
 ask() { vx machine exec "$prober" -- node -e "$(cat probe.js)" "$@"; }
 
-for mode in plain repaired; do
+for mode in plain repaired held; do
   setup "$c"
   FLAGS=()
   ADDRESS=$block.10
-  [ "$mode" = plain ] || repair_flags "$c"
+  case $mode in
+    repaired) repair_flags "$c" ;;
+    held) repair_flags "$c" 10000 ;;
+  esac
   start "$c" "$c-$mode" ${FLAGS[@]+"${FLAGS[@]}"}
 
   # The one that asks, on the same network.
@@ -27,6 +30,8 @@ for mode in plain repaired; do
   ask ask "$ADDRESS" "$PORT" "$kind" 1 > /dev/null
   point=$(vx machine capture "$MACHINE" --name "$c-$mode" --json | id)
   vx point wait "$point"
+  # The source stands still until it is told that the capture is over. Its clones are not told.
+  [ "$mode" != held ] || vx machine call "$MACHINE" selfsame /selfsame.Repair/Release < /dev/null | tee "$OUT/$c-held-source.txt"
   ask ask "$ADDRESS" "$PORT" "$kind" 3000 > "$OUT/$c-$mode-expected.json"
 
   for n in $(seq "$CLONES"); do
@@ -45,6 +50,6 @@ for mode in plain repaired; do
   done
   vx machine stop "$MACHINE" --wait > /dev/null
   vx machine stop "$prober" --wait > /dev/null
-  block=10.64.78
+  block=10.64.$((${block##*.} + 1))
 done
 node report.mjs "$OUT" "$c" | tee "$OUT/$c.md"

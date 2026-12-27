@@ -27,18 +27,19 @@ setup() {
 
 id() { jq -er .id; }
 
-# Sets FLAGS to what a machine of this case needs to be repaired.
+# repair_flags CASE [HOLD]: sets FLAGS to what a machine of this case needs to be repaired. With HOLD, in milliseconds,
+# its programs stand still for a capture until the source is released, or that time is over.
 repair_flags() {
-  local program
+  local program hold=${2:+\"hold\":$2}
   case $1 in
-    nginx | nginx-tls) FLAGS=(--service selfsame); return ;;
+    nginx | nginx-tls) FLAGS=(--service selfsame ${hold:+--config "selfsame={$hold}"}); return ;;
     redis) program=redis-server ;;
     node) program=node ;;
     python) program=python3.13 ;;
     *) echo "no repair for: $1" >&2; return 2 ;;
   esac
   # These have no way to reload, so init starts them again. What they held in memory is lost.
-  FLAGS=(--service selfsame --config "selfsame={\"programs\":[{\"program\":\"$program\",\"how\":\"restart\"}]}" --when-it-ends restart)
+  FLAGS=(--service selfsame --config "selfsame={${hold:+$hold,}\"programs\":[{\"program\":\"$program\",\"how\":\"restart\"}]}" --when-it-ends restart)
 }
 
 # start CASE NAME [FLAGS...]: runs what setup chose in a machine of its own, waits until it listens, and sets MACHINE and NETWORK.

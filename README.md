@@ -54,6 +54,28 @@ vx machine create ... --service selfsame --when-it-ends restart \
 
 Times count from the clone's first answer. The clones without the repair gave only copied values until the test stopped. Python is not measured: my test app listened only inside its own machine. Virtax gives a hook five seconds, then lets the clone go on without it.
 
+### Holding the programs for a capture
+
+This is meant to close that gap. It is built and passes its own tests, but **has not run on real virtax yet**. It is off unless the config asks, with the longest time in milliseconds that the programs may stand still:
+
+```sh
+--config 'selfsame={"hold":5000,"programs":[{"program":"redis-server","how":"restart"}]}'
+```
+
+The programs are stopped before the capture, so a clone starts with them stopped. There, they only answer again once renewed. The source has the same memory and cannot tell that it is not the clone, so whoever captures has to say so:
+
+```sh
+vx point wait "$POINT"
+vx machine call "$SOURCE" selfsame /selfsame.Repair/Release < /dev/null
+```
+
+Without that call the source goes on by itself when the time is over. What it costs:
+
+- The source answers nothing from the start of the capture until the release.
+- A clone's programs that are set to restart end at once, without a chance to save.
+- A clone's program that cannot be renewed stays stopped, as no answer is better than a copied one.
+- If the capture, or a clone's start, takes longer than the hold, a clone may go on before its repair.
+
 ## The detector
 
 ```sh

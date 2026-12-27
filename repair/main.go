@@ -17,28 +17,35 @@ import (
 // Init waits five seconds for an answer to a hook. The rest is for the answer's way back.
 const patience = 4500 * time.Millisecond
 
-const afterStartFromPoint = 1
+const (
+	beforeCapture       = 0
+	afterStartFromPoint = 1
+	afterWake           = 2
+)
 
 type service struct {
 	sync.Mutex
 	machine machine
-	rules   []Rule
-	asked   bool
+	config  config
 	last    []Result
+
+	held  []process // what stands still for a capture
+	since time.Time
+	turn  int
 }
 
 func (s *service) configure(request []byte) ([]byte, error) {
-	_, config, err := field(request, 1)
+	_, given, err := field(request, 1)
 	if err != nil {
 		return nil, err
 	}
-	given, asked, err := rules(config)
+	parsed, err := parse(given)
 	if err != nil {
 		return nil, err
 	}
 	s.Lock()
 	defer s.Unlock()
-	s.rules, s.asked = given, asked
+	s.config = parsed
 	return []byte{0x08, 1}, nil
 }
 
@@ -47,32 +54,51 @@ func (s *service) hook(request []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if moment != afterStartFromPoint {
-		return []byte{0x08, 1}, nil
-	}
 	s.Lock()
 	defer s.Unlock()
-	if err := s.renewAll(time.Now().Add(patience)); err != nil {
+	switch moment {
+	case beforeCapture:
+		err = s.holdAll()
+	case afterStartFromPoint:
+		err = s.renewAll(time.Now().Add(patience))
+	case afterWake:
+		// It is the same machine, so nothing repeats.
+		if s.held != nil {
+			err = s.goOn()
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	return []byte{0x08, 1}, nil
 }
 
-// renewAll works on every program at once, as they share the time init gives.
+// present gives the rules to follow. The usual ones are a guess at what runs here, so one without its program is left out.
+func (s *service) present() ([]Rule, error) {
+	if s.config.asked {
+		return s.config.rules, nil
+	}
+	all, err := s.machine.look()
+	if err != nil {
+		return nil, err
+	}
+	var rules []Rule
+	for _, rule := range s.config.rules {
+		if len(heads(all, rule.Program)) > 0 {
+			rules = append(rules, rule)
+		}
+	}
+	return rules, nil
+}
+
+// renewAll works on every program at once, as they share the time init gives. A held one that cannot be renewed stays
+// stopped: no answer is better than a copied one.
 func (s *service) renewAll(until time.Time) error {
-	rules := s.rules
-	if !s.asked {
-		// The usual rules are a guess at what runs here. One without its program has nothing to do.
-		all, err := s.machine.look()
-		if err != nil {
-			return err
-		}
-		rules = nil
-		for _, rule := range s.rules {
-			if len(heads(all, rule.Program)) > 0 {
-				rules = append(rules, rule)
-			}
-		}
+	held := s.held
+	s.held = nil
+	rules, err := s.present()
+	if err != nil {
+		return err
 	}
 	results := make([]Result, len(rules))
 	var wait sync.WaitGroup
@@ -81,7 +107,7 @@ func (s *service) renewAll(until time.Time) error {
 		go func() {
 			defer wait.Done()
 			began := time.Now()
-			err := s.machine.renew(rule, until)
+			err := s.machine.renew(rule, len(named(held, []string{rule.Program})) > 0, until)
 			results[i] = Result{Rule: rule, Renewed: err == nil, Millis: time.Since(began).Milliseconds()}
 			if err != nil {
 				results[i].Why = err.Error()
@@ -119,6 +145,7 @@ func (s *service) methods() map[string]method {
 		"/virtax.init.Guest/Configure": s.configure,
 		"/virtax.init.Guest/Hook":      s.hook,
 		"/selfsame.Repair/Last":        s.report,
+		"/selfsame.Repair/Release":     s.release,
 	}
 }
 
@@ -137,7 +164,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	s := &service{rules: usual, machine: machine{
+	s := &service{config: config{rules: usual}, machine: machine{
 		look:  func() ([]process, error) { return processes("/proc") },
 		send:  kill,
 		pause: func() { time.Sleep(10 * time.Millisecond) },

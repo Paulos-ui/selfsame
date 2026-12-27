@@ -54,10 +54,12 @@ test("the watcher sees what a machine says before it is repaired", async () => {
 test("a run that shows nothing is not taken as closed", () => {
   const leaky = { copied: 9, endsRenewed: false };
   const clean = { copied: 0, endsRenewed: true };
-  assert.equal(judge([leaky], [clean]), "closed");
-  assert.equal(judge([leaky], [clean, { copied: 1, endsRenewed: true }]), "open");
-  assert.equal(judge([clean], [clean]), "invalid");
-  assert.equal(judge([leaky], []), "invalid");
-  assert.equal(judge([leaky], [leaky]), "not repaired");
+  const late = { copied: 9, endsRenewed: true };
+  assert.equal(judge([leaky], [late], [clean]), "closed");
+  assert.equal(judge([leaky], [late], [clean, late]), "open");
+  assert.equal(judge([clean], [late], [clean]), "invalid");
+  assert.equal(judge([leaky], [late], []), "invalid");
+  assert.equal(judge([leaky], [leaky], [clean]), "not repaired");
+  assert.equal(judge([leaky], [late], [leaky]), "not repaired");
   assert.equal(measure({ answers: [] }, { answers: [] }).endsRenewed, false);
 });

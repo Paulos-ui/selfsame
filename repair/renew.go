@@ -30,27 +30,39 @@ type Result struct {
 // usual is what happens without a config: only what costs a program nothing.
 var usual = []Rule{{Program: "nginx", How: "reload"}}
 
-func rules(config []byte) (given []Rule, asked bool, err error) {
-	var parsed *struct {
+type config struct {
+	rules []Rule
+	asked bool          // the rules come from the config
+	hold  time.Duration // the longest the programs stand still for a capture, or 0 to leave them running
+}
+
+func parse(given []byte) (config, error) {
+	usually := config{rules: usual}
+	var parsed struct {
+		Hold     int64  `json:"hold"` // milliseconds
 		Programs []Rule `json:"programs"`
 	}
-	if len(config) > 0 {
-		if err := json.Unmarshal(config, &parsed); err != nil {
-			return nil, false, fmt.Errorf("the config cannot be read: %w", err)
+	if len(given) > 0 {
+		if err := json.Unmarshal(given, &parsed); err != nil {
+			return config{}, fmt.Errorf("the config cannot be read: %w", err)
 		}
 	}
-	if parsed == nil {
-		return usual, false, nil
+	if parsed.Hold != 0 && (parsed.Hold < 1000 || parsed.Hold > 30000) {
+		return config{}, fmt.Errorf("hold must be 1000 to 30000 milliseconds, not %d", parsed.Hold)
+	}
+	usually.hold = time.Duration(parsed.Hold) * time.Millisecond
+	if parsed.Programs == nil {
+		return usually, nil
 	}
 	for _, rule := range parsed.Programs {
 		if rule.Program == "" {
-			return nil, false, errors.New("a rule names no program")
+			return config{}, errors.New("a rule names no program")
 		}
 		if rule.How != "reload" && rule.How != "restart" {
-			return nil, false, fmt.Errorf("%s: how must be reload or restart, not %q", rule.Program, rule.How)
+			return config{}, fmt.Errorf("%s: how must be reload or restart, not %q", rule.Program, rule.How)
 		}
 	}
-	return parsed.Programs, true, nil
+	return config{rules: parsed.Programs, asked: true, hold: usually.hold}, nil
 }
 
 // machine is what a renewal needs of the system, so that tests can stand in for it.
@@ -60,8 +72,9 @@ type machine struct {
 	pause func()
 }
 
-// renew applies one rule and returns once the program is seen to have new processes, or the time is up.
-func (m machine) renew(rule Rule, until time.Time) error {
+// renew applies one rule and returns once the program is seen to have new processes, or the time is up. A held program
+// stands still, and none of its processes with copied state may run again.
+func (m machine) renew(rule Rule, held bool, until time.Time) error {
 	all, err := m.look()
 	if err != nil {
 		return err
@@ -70,7 +83,18 @@ func (m machine) renew(rule Rule, until time.Time) error {
 	if len(old) == 0 {
 		return errors.New("it is not running")
 	}
+	if held && rule.How == "restart" {
+		// To handle TERM they would have to go on first, and could answer meanwhile.
+		for _, p := range named(all, []string{rule.Program}) {
+			if err := m.send(p.pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+				return err
+			}
+		}
+	}
 	for _, head := range old {
+		if held && rule.How == "restart" {
+			break
+		}
 		signal := syscall.SIGHUP
 		if rule.How == "restart" {
 			signal = syscall.SIGTERM
@@ -82,6 +106,12 @@ func (m machine) renew(rule Rule, until time.Time) error {
 		}
 		if err := m.send(head.pid, signal); err != nil {
 			return err
+		}
+		if held {
+			// Only the one that starts the workers goes on. It answers nobody itself.
+			if err := m.send(head.pid, sigCont); err != nil {
+				return err
+			}
 		}
 	}
 	killed := map[int]bool{}
@@ -96,6 +126,20 @@ func (m machine) renew(rule Rule, until time.Time) error {
 				killed[p.pid] = true
 				if err := m.send(p.pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
 					return err
+				}
+			}
+		}
+		for _, head := range old {
+			if !held || rule.How != "reload" || !hasFresh(all, now, head) {
+				continue
+			}
+			// New workers have taken over the listening sockets, so the stopped ones can end without a word.
+			for _, p := range children(all, head) {
+				if !killed[p.pid] && slices.ContainsFunc(now, func(o process) bool { return same(o, p) }) {
+					killed[p.pid] = true
+					if err := m.send(p.pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+						return err
+					}
 				}
 			}
 		}
@@ -143,16 +187,20 @@ func reloaded(before, now []process, head process) string {
 	if len(past) == 0 {
 		return "it has no workers to replace"
 	}
-	fresh := false
+	if !hasFresh(before, now, head) {
+		return "no new worker has started"
+	}
 	for _, p := range children(now, head) {
-		if !slices.ContainsFunc(past, func(o process) bool { return same(p, o) }) {
-			fresh = true
-		} else if !strings.Contains(p.title, "shutting down") {
+		if slices.ContainsFunc(past, func(o process) bool { return same(p, o) }) && !strings.Contains(p.title, "shutting down") {
 			return "an old worker still takes requests"
 		}
 	}
-	if !fresh {
-		return "no new worker has started"
-	}
 	return ""
+}
+
+func hasFresh(before, now []process, head process) bool {
+	past := children(before, head)
+	return slices.ContainsFunc(children(now, head), func(p process) bool {
+		return !slices.ContainsFunc(past, func(o process) bool { return same(p, o) })
+	})
 }

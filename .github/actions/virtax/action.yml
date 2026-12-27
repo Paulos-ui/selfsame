@@ -32,7 +32,7 @@ runs:
         ./virtax-install init --example single-node
         sed -i -E "s/^( *ssh = ).*/\1\"$USER@$address\"/; s/^( *at = ).*/\1\"$address\"/; s/192\.0\.2\.10/$address/g; s/^( *outside = ).*/\1\"$card\"/; s/^( *version = ).*/\1\"$VIRTAX_VERSION\"/; s/^( *size = ).*/\1\"48GiB\"/" cluster.toml
         if [ -n "$REPAIR_IMAGE" ]; then
-          printf '\n[[cluster.guest_services]]\nname = "selfsame"\nimage = "%s"\ncommand = ["/selfsame-repair"]\nhooks = ["after-start-from-point"]\n' "$REPAIR_IMAGE" >> cluster.toml
+          printf '\n[[cluster.guest_services]]\nname = "selfsame"\nimage = "%s"\ncommand = ["/selfsame-repair"]\nhooks = ["before-capture", "after-start-from-point", "after-wake"]\n' "$REPAIR_IMAGE" >> cluster.toml
         fi
         grep -vE '^ *(#|$)' cluster.toml
         ./virtax-install up cluster.toml

@@ -46,13 +46,13 @@ func TestReloadWaitsUntilOldWorkersTakeNoRequests(t *testing.T) {
 	closing[1].title, closing[2].title = "nginx: worker process is shutting down", "nginx: worker process is shutting down"
 
 	var sent []syscall.Signal
-	if err := acts(&sent, nginx(), nginx(), mixed, closing).renew(Rule{"nginx", "reload"}, time.Now().Add(time.Second)); err != nil {
+	if err := acts(&sent, nginx(), nginx(), mixed, closing).renew(Rule{"nginx", "reload"}, false, time.Now().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if len(sent) != 1 || sent[0] != syscall.SIGHUP {
 		t.Fatalf("sent %v", sent)
 	}
-	err := acts(&sent, nginx(), mixed).renew(Rule{"nginx", "reload"}, time.Now().Add(20*time.Millisecond))
+	err := acts(&sent, nginx(), mixed).renew(Rule{"nginx", "reload"}, false, time.Now().Add(20*time.Millisecond))
 	if err == nil || !strings.Contains(err.Error(), "old worker") {
 		t.Fatalf("a reload that is not done was taken as done: %v", err)
 	}
@@ -61,7 +61,7 @@ func TestReloadWaitsUntilOldWorkersTakeNoRequests(t *testing.T) {
 func TestReloadRefusesAProgramThatWouldDieOfIt(t *testing.T) {
 	var sent []syscall.Signal
 	plain := []process{{pid: 7, parent: 1, name: "node", born: 5}}
-	if err := acts(&sent, plain).renew(Rule{"node", "reload"}, time.Now()); err == nil || len(sent) != 0 {
+	if err := acts(&sent, plain).renew(Rule{"node", "reload"}, false, time.Now()); err == nil || len(sent) != 0 {
 		t.Fatalf("err %v, sent %v", err, sent)
 	}
 }
@@ -73,14 +73,14 @@ func TestRestartEndsWithListeningAgain(t *testing.T) {
 	ready.ports = []int{6379}
 	var sent []syscall.Signal
 	rule := Rule{"redis-server", "restart"}
-	if err := acts(&sent, []process{old}, []process{old}, nil, []process{deaf}, []process{ready}).renew(rule, time.Now().Add(time.Second)); err != nil {
+	if err := acts(&sent, []process{old}, []process{old}, nil, []process{deaf}, []process{ready}).renew(rule, false, time.Now().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if len(sent) != 1 || sent[0] != syscall.SIGTERM {
 		t.Fatalf("sent %v", sent)
 	}
 	for want, picture := range map[string][]process{"did not end": {old}, "not listening": {deaf}} {
-		if err := acts(&sent, []process{old}, picture).renew(rule, time.Now().Add(20*time.Millisecond)); err == nil || !strings.Contains(err.Error(), want) {
+		if err := acts(&sent, []process{old}, picture).renew(rule, false, time.Now().Add(20*time.Millisecond)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("want %q, got %v", want, err)
 		}
 	}
@@ -89,7 +89,7 @@ func TestRestartEndsWithListeningAgain(t *testing.T) {
 func TestRestartKillsAFirstProcessThatIgnoresTerm(t *testing.T) {
 	old := process{pid: 7, parent: 1, name: "node", born: 5, first: true}
 	var sent []syscall.Signal
-	if err := acts(&sent, []process{old}, []process{{pid: 9, parent: 1, name: "node", born: 6}}).renew(Rule{"node", "restart"}, time.Now().Add(time.Second)); err != nil {
+	if err := acts(&sent, []process{old}, []process{{pid: 9, parent: 1, name: "node", born: 6}}).renew(Rule{"node", "restart"}, false, time.Now().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if sent[0] != syscall.SIGKILL {
@@ -104,7 +104,7 @@ func TestRestartEndsAProgramThatDropsItsHandler(t *testing.T) {
 	dropped.caught = 0
 	again := process{pid: 9, parent: 1, name: "node", born: 60, first: true, caught: caughtTerm, ports: []int{8080}}
 	var sent []syscall.Signal
-	if err := acts(&sent, []process{old}, []process{old}, []process{dropped}, []process{dropped}, []process{again}).renew(Rule{"node", "restart"}, time.Now().Add(time.Second)); err != nil {
+	if err := acts(&sent, []process{old}, []process{old}, []process{dropped}, []process{dropped}, []process{again}).renew(Rule{"node", "restart"}, false, time.Now().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(sent, []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL}) {
@@ -112,17 +112,17 @@ func TestRestartEndsAProgramThatDropsItsHandler(t *testing.T) {
 	}
 }
 
-func TestRules(t *testing.T) {
-	for _, none := range []string{"", "null"} {
-		if got, asked, err := rules([]byte(none)); err != nil || asked || len(got) != 1 || got[0].How != "reload" {
-			t.Errorf("%q: %v %t %v", none, got, asked, err)
+func TestConfig(t *testing.T) {
+	for _, none := range []string{"", "null", `{"hold":2000}`} {
+		if got, err := parse([]byte(none)); err != nil || got.asked || len(got.rules) != 1 || got.rules[0].How != "reload" || (got.hold > 0) != strings.Contains(none, "hold") {
+			t.Errorf("%q: %+v %v", none, got, err)
 		}
 	}
-	if got, asked, err := rules([]byte(`{"programs":[{"program":"redis-server","how":"restart"}]}`)); err != nil || !asked || got[0].Program != "redis-server" {
-		t.Errorf("%v %t %v", got, asked, err)
+	if got, err := parse([]byte(`{"hold":1500,"programs":[{"program":"redis-server","how":"restart"}]}`)); err != nil || !got.asked || got.hold != 1500*time.Millisecond || got.rules[0].Program != "redis-server" {
+		t.Errorf("%+v %v", got, err)
 	}
-	for _, bad := range []string{`{`, `{"programs":[{"program":"a","how":"kill"}]}`, `{"programs":[{"how":"restart"}]}`} {
-		if _, _, err := rules([]byte(bad)); err == nil {
+	for _, bad := range []string{`{`, `{"programs":[{"program":"a","how":"kill"}]}`, `{"programs":[{"how":"restart"}]}`, `{"hold":10}`, `{"hold":-1}`, `{"hold":60000}`} {
+		if _, err := parse([]byte(bad)); err == nil {
 			t.Errorf("%s was taken", bad)
 		}
 	}
@@ -133,7 +133,7 @@ func TestInitCanCallIt(t *testing.T) {
 	var sent []syscall.Signal
 	fresh := []process{nginx()[0], {pid: 60, parent: 40, name: "nginx", born: 200}}
 	// The first look is for the usual rules, the second is the renewal's own.
-	s := &service{rules: usual, machine: acts(&sent, nginx(), nginx(), fresh)}
+	s := &service{config: config{rules: usual}, machine: acts(&sent, nginx(), nginx(), fresh)}
 	network, address := "tcp", "127.0.0.1:0"
 	if runtime.GOOS == "linux" {
 		network, address = "unix", filepath.Join(t.TempDir(), "s.sock")
@@ -170,7 +170,7 @@ func TestInitCanCallIt(t *testing.T) {
 	if status, _ := call("/virtax.init.Guest/Configure", append([]byte{0x0a, 4}, "null"...)); status != "0" {
 		t.Fatalf("configure: %s", status)
 	}
-	// Before a capture there is nothing to do.
+	// Without a hold there is nothing to do before a capture.
 	if status, _ := call("/virtax.init.Guest/Hook", nil); status != "0" || len(sent) != 0 {
 		t.Fatalf("before-capture: %s, sent %v", status, sent)
 	}

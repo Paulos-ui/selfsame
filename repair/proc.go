@@ -18,6 +18,7 @@ type process struct {
 	first       bool   // it is process 1 of its own namespace
 	caught      uint64 // the signals it handles, one bit each
 	ports       []int  // the TCP ports it listens on
+	stopped     bool   // every thread of it stands still after a STOP
 }
 
 func (p process) handles(signal int) bool { return p.caught&(1<<(signal-1)) != 0 }
@@ -81,7 +82,31 @@ func read(root string, pid int) (process, error) {
 		}
 	}
 	p.ports = ports(dir)
+	p.stopped = stopped(dir)
 	return p, nil
+}
+
+func stopped(dir string) bool {
+	threads, err := os.ReadDir(filepath.Join(dir, "task"))
+	if err != nil {
+		return false
+	}
+	some := false
+	for _, thread := range threads {
+		stat, err := os.ReadFile(filepath.Join(dir, "task", thread.Name(), "stat"))
+		if err != nil {
+			continue // it ended meanwhile
+		}
+		_, state, _ := strings.Cut(string(stat[strings.LastIndexByte(string(stat), ')')+1:]), " ")
+		switch state[:min(1, len(state))] {
+		case "T":
+			some = true
+		case "Z", "X":
+		default:
+			return false
+		}
+	}
+	return some
 }
 
 func ports(dir string) []int {
