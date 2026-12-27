@@ -19,6 +19,7 @@
 - **Repair:** a guest service told of `after-start-from-point`. nginx is reloaded, which replaces its workers and keeps connections. Redis, Node.js and Python have no such reload, so they are restarted by init, only when the config asks, and lose what they held in memory.
 - **Repair in Go, standard library only:** a guest service has to be one static program, and init's two calls are too small to need a gRPC library.
 - **First repair run (51994342149):** no app repeated a value with the repair. Node.js was not renewed in one clone: it handles TERM once, sends it to itself again without a handler, and the kernel drops that for process 1. The repair now ends such a program with KILL. The detector had passed it, because its rehearsal is a clone too and had used up that first TERM, so the extra clone made by hand in the experiment stays.
+- **Second repair run (51998302171):** all five apps repeat without the repair and differ with it, and every clone made by hand was renewed. Node.js took 1447 ms.
 - **Language:** TypeScript with the official SDK, run by Node.js as it is. Its fake cluster lets the whole check be tested without a server.
 
 ## Entries closest to this one
