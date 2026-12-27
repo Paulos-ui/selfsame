@@ -20,6 +20,7 @@
 - **Repair in Go, standard library only:** a guest service has to be one static program, and init's two calls are too small to need a gRPC library.
 - **First repair run (51994342149):** no app repeated a value with the repair. Node.js was not renewed in one clone: it handles TERM once, sends it to itself again without a handler, and the kernel drops that for process 1. The repair now ends such a program with KILL. The detector had passed it, because its rehearsal is a clone too and had used up that first TERM, so the extra clone made by hand in the experiment stays.
 - **Second repair run (51998302171):** all five apps repeat without the repair and differ with it, and every clone made by hand was renewed. Node.js took 1447 ms.
+- **First early-answer run (52149382166):** repaired clones of nginx, Node.js and Redis gave copied values for 0.1 to 0.5 s before the repair was done. Python came out invalid because its test app listened on 127.0.0.1; it now listens on every address. Idea for closing the gap: stop the programs in `before-capture`, and let them go on in a clone only once renewed. Open question: how the source, which was stopped too, knows that it may go on.
 - **Language:** TypeScript with the official SDK, run by Node.js as it is. Its fake cluster lets the whole check be tested without a server.
 
 ## Entries closest to this one

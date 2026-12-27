@@ -44,7 +44,15 @@ vx machine create ... --service selfsame --when-it-ends restart \
   --config 'selfsame={"programs":[{"program":"redis-server","how":"restart"}]}'
 ```
 
-Not measured yet: whether a clone can answer a request before its repair is done. [A test for it](experiments/window) knocks on the clone's address from before the clone exists and compares each answer with what the source said next. Virtax gives a hook five seconds, then lets the clone go on without it.
+**A repaired clone still gives copied values before its repair is done.** [A test](experiments/window) knocks on the clone's address from before the clone exists and compares each answer with what the source said next. In [its first run](https://github.com/Paulos-ui/selfsame/actions/runs/52149382166), with three clones per app:
+
+| App | Copied values for | Copied answers per clone | Then no answer for |
+|---|---|---|---|
+| nginx 1.29 | 457 to 465 ms | 89 to 91 | none |
+| Node.js 24 | 400 to 413 ms | 95 to 99 | 1.4 s |
+| Redis 8 | 108 to 114 ms | 27 or 28 | 1.3 s |
+
+Times count from the clone's first answer. The clones without the repair gave only copied values until the test stopped. Python is not measured: my test app listened only inside its own machine. Virtax gives a hook five seconds, then lets the clone go on without it.
 
 ## The detector
 
