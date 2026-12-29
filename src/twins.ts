@@ -7,13 +7,13 @@
  */
 import type { Client, Device, DiskId, Machine, NetworkId, OciMachine, OciPoint } from "virtax";
 import { randomBytes } from "node:crypto";
+import { captureHeld } from "./capture.ts";
+import { Refused } from "./refused.ts";
 
 export interface Twins {
   readonly first: OciMachine;
   readonly second: OciMachine;
 }
-
-export class Refused extends Error {}
 
 export async function withTwins<T>(client: Client, source: Machine, signal: AbortSignal, rehearse: (copy: OciMachine) => Promise<unknown>, use: (twins: Twins) => Promise<T>): Promise<T> {
   if (source.kind !== "oci") throw new Refused("Selfsame reads machines made from container images. This one is a full virtual machine.");
@@ -49,7 +49,8 @@ export async function withTwins<T>(client: Client, source: Machine, signal: Abor
   };
 
   const capture = async (machine: OciMachine, name: string): Promise<OciPoint> => {
-    const point = await client.machine.capture(machine, { name, labels }, { wait: true, signal });
+    // A machine that stands still for a capture has to be let go again.
+    const { point } = await captureHeld(client, machine, { name, labels }, { signal });
     points.unshift(point);
     return point;
   };

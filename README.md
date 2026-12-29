@@ -63,14 +63,13 @@ This closes that gap. It is off unless the config asks, with the longest time in
 --config 'selfsame={"hold":5000,"programs":[{"program":"redis-server","how":"restart"}]}'
 ```
 
-The programs are stopped before the capture, so a clone starts with them stopped. There, they only answer again once renewed. The source has the same memory and cannot tell that it is not the clone, so whoever captures has to say so:
+The programs are stopped before the capture, so a clone starts with them stopped. There, they only answer again once renewed. The source has the same memory and cannot tell that it is not the clone, so whoever captures has to say so. One command does both:
 
 ```sh
-vx point wait "$POINT"
-vx machine call "$SOURCE" selfsame /selfsame.Repair/Release < /dev/null
+POINT=$(node src/cli.ts capture "$SOURCE" --name before-deploy)
 ```
 
-Without that call the source goes on by itself when the time is over. What it costs:
+It refuses a machine without the guest service or without a hold, and prints the point's id once the capture is over and the source has been let go. Its exit code is 1 if the programs did not stand still to the end, so that a script does not clone that point. Stopped with Ctrl-C, or after a failure, it still lets the source go and removes the point. Without the command, call `/selfsame.Repair/Release` on the source yourself after `vx point wait`. If nobody does, the source goes on by itself when the hold is over. What it costs:
 
 - The source answers nothing from the start of the capture until the release: 331 to 579 ms in that run, one capture per app.
 - A clone's first answer comes later, by about 0.4 s for nginx and 1.4 to 1.7 s for the programs that restart.

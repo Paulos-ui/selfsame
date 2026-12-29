@@ -28,10 +28,12 @@ for mode in plain repaired held; do
 
   # Used once first, as some programs make their random state only then.
   ask ask "$ADDRESS" "$PORT" "$kind" 1 > /dev/null
-  point=$(vx machine capture "$MACHINE" --name "$c-$mode" --json | id)
-  vx point wait "$point"
-  # The source stands still until it is told that the capture is over. Its clones are not told.
-  [ "$mode" != held ] || vx machine call "$MACHINE" selfsame /selfsame.Repair/Release < /dev/null | tee "$OUT/$c-held-source.txt"
+  if [ "$mode" = held ]; then
+    point=$(node ../../src/cli.ts capture "$MACHINE" --name "$c-$mode" 2> >(tee "$OUT/$c-held-source.txt" >&2))
+  else
+    point=$(vx machine capture "$MACHINE" --name "$c-$mode" --json | id)
+    vx point wait "$point"
+  fi
   ask ask "$ADDRESS" "$PORT" "$kind" 3000 > "$OUT/$c-$mode-expected.json"
 
   for n in $(seq "$CLONES"); do
