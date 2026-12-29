@@ -6,7 +6,7 @@ import { capture } from "./capture.ts";
 import { check, type Probe, type Verdict } from "./check.ts";
 import { print } from "./print.ts";
 
-const usage = `selfsame check MACHINE [--probe NAME=COMMAND]... [--draws N] [--json FILE]
+const usage = `selfsame check MACHINE [--probe NAME=COMMAND]... [--path PATH] [--draws N] [--json FILE]
 selfsame capture MACHINE [--name NAME] [--service NAME]
 
 check
@@ -16,12 +16,14 @@ The machine itself is paused for a moment and asked nothing. The clones have no 
 to the network and are removed afterwards.
 
   --probe NAME=COMMAND  a shell command, run in both clones, that prints values to compare
+  --path PATH           what HTTP servers are asked for, / unless given, such as /login
   --draws N             how often each value is asked for, 5 unless given, 2 to 100
   --json FILE           also write the whole report to FILE
 
 Exit code: 0 pass, 1 a value repeats, 2 nothing could be concluded or the check failed.
 
 capture
+
 Captures a machine that has the Selfsame guest service, and prints the point's id. The
 machine's programs stand still until the capture is over, so that a clone made from the
 point never answers before it is repaired. The machine then goes on.
@@ -39,7 +41,7 @@ const exits: Record<Verdict, number> = { pass: 0, fail: 1, inconclusive: 2, inva
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { probe: { type: "string", multiple: true }, draws: { type: "string" }, json: { type: "string" }, name: { type: "string" }, service: { type: "string" }, help: { type: "boolean", short: "h" } },
+    options: { probe: { type: "string", multiple: true }, draws: { type: "string" }, path: { type: "string" }, json: { type: "string" }, name: { type: "string" }, service: { type: "string" }, help: { type: "boolean", short: "h" } },
   });
   if (values.help) {
     console.log(usage);
@@ -47,7 +49,7 @@ async function main(): Promise<number> {
   }
   const [command, machine, ...rest] = positionals;
   if ((command !== "check" && command !== "capture") || !machine || rest.length > 0) throw new Error(usage);
-  const foreign = command === "check" ? (["name", "service"] as const) : (["probe", "draws", "json"] as const);
+  const foreign = command === "check" ? (["name", "service"] as const) : (["probe", "path", "draws", "json"] as const);
   for (const option of foreign) if (values[option] !== undefined) throw new Error(`${command} takes no --${option}\n\n${usage}`);
   const draws = Number(values.draws ?? 5);
   if (!Number.isInteger(draws) || draws < 2 || draws > 100) throw new Error("--draws takes a whole number from 2 to 100");
@@ -75,7 +77,7 @@ async function main(): Promise<number> {
       console.error(`Captured. The programs stood still for ${stood} ms and go on.`);
       return 0;
     }
-    const report = await check(client, id.machine(machine), { draws, probes, signal: stop.signal, say: (line) => console.error(line) });
+    const report = await check(client, id.machine(machine), { draws, probes, ...(values.path ? { path: values.path } : {}), signal: stop.signal, say: (line) => console.error(line) });
     if (values.json) await writeFile(values.json, `${JSON.stringify(report, null, 2)}\n`);
     console.log(print(report));
     return exits[report.verdict];

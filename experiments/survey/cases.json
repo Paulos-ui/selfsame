@@ -1,0 +1,418 @@
+[
+ {
+  "name": "redis",
+  "image": "docker.io/library/redis:8",
+  "kind": "database",
+  "port": 6379,
+  "command": [
+   "redis-server",
+   "--save",
+   ""
+  ]
+ },
+ {
+  "name": "valkey",
+  "image": "docker.io/valkey/valkey:8",
+  "kind": "database",
+  "port": 6379,
+  "command": [
+   "valkey-server",
+   "--save",
+   ""
+  ]
+ },
+ {
+  "name": "keydb",
+  "image": "docker.io/eqalpha/keydb:latest",
+  "kind": "database",
+  "port": 6379,
+  "command": [
+   "keydb-server",
+   "--save",
+   ""
+  ]
+ },
+ {
+  "name": "mariadb",
+  "image": "docker.io/library/mariadb:11.8",
+  "kind": "database",
+  "port": 3306,
+  "env": [
+   "MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=1"
+  ],
+  "command": [
+   "sh",
+   "-c",
+   "install -d -o mysql -g mysql /run/mysqld; exec docker-entrypoint.sh mariadbd"
+  ],
+  "wait": 180
+ },
+ {
+  "name": "mysql",
+  "image": "docker.io/library/mysql:8.4",
+  "kind": "database",
+  "port": 3306,
+  "env": [
+   "MYSQL_ALLOW_EMPTY_PASSWORD=yes"
+  ],
+  "command": [
+   "sh",
+   "-c",
+   "install -d -o mysql -g mysql /var/run/mysqld; exec docker-entrypoint.sh mysqld"
+  ],
+  "memory": "2G",
+  "wait": 240
+ },
+ {
+  "name": "postgres",
+  "image": "docker.io/library/postgres:17",
+  "kind": "database",
+  "port": 5432,
+  "env": [
+   "POSTGRES_HOST_AUTH_METHOD=trust"
+  ],
+  "wait": 120,
+  "probes": [
+   {
+    "name": "postgres random()",
+    "command": "psql -U postgres -Atc 'select random()'"
+   },
+   {
+    "name": "postgres gen_random_uuid()",
+    "command": "psql -U postgres -Atc 'select gen_random_uuid()'"
+   }
+  ]
+ },
+ {
+  "name": "clickhouse",
+  "image": "docker.io/clickhouse/clickhouse-server:25.8",
+  "kind": "database",
+  "port": 8123,
+  "env": [
+   "CLICKHOUSE_SKIP_USER_SETUP=1"
+  ],
+  "memory": "2G",
+  "wait": 180,
+  "path": "/?query=SELECT+generateUUIDv4()",
+  "probes": [
+   {
+    "name": "clickhouse generateUUIDv4()",
+    "command": "clickhouse-client -q 'select generateUUIDv4()'"
+   }
+  ]
+ },
+ {
+  "name": "couchdb",
+  "image": "docker.io/library/couchdb:3",
+  "kind": "database",
+  "port": 5984,
+  "env": [
+   "COUCHDB_USER=admin",
+   "COUCHDB_PASSWORD=selfsame"
+  ],
+  "path": "/_uuids",
+  "wait": 120
+ },
+ {
+  "name": "nginx",
+  "image": "docker.io/library/nginx:1.29",
+  "kind": "web server",
+  "port": 8443,
+  "tls": true,
+  "command": [
+   "sh",
+   "-c",
+   "echo \"$KEY\" > /etc/nginx/key.pem; echo \"$CERT\" > /etc/nginx/cert.pem; echo \"server { listen 8443 ssl; ssl_certificate /etc/nginx/cert.pem; ssl_certificate_key /etc/nginx/key.pem; }\" > /etc/nginx/conf.d/default.conf; exec nginx -g \"daemon off;\""
+  ]
+ },
+ {
+  "name": "httpd",
+  "image": "docker.io/library/httpd:2.4",
+  "kind": "web server",
+  "port": 443,
+  "tls": true,
+  "command": [
+   "sh",
+   "-c",
+   "C=/usr/local/apache2/conf; echo \"$KEY\" > $C/server.key; echo \"$CERT\" > $C/server.crt; sed -i -e \"s|^#\\(LoadModule ssl_module\\)|\\1|\" -e \"s|^#\\(LoadModule socache_shmcb_module\\)|\\1|\" -e \"s|^#\\(Include conf/extra/httpd-ssl.conf\\)|\\1|\" $C/httpd.conf; exec httpd-foreground"
+  ]
+ },
+ {
+  "name": "haproxy",
+  "image": "docker.io/library/haproxy:3.2",
+  "kind": "web server",
+  "port": 8443,
+  "tls": true,
+  "app": "apps/haproxy.cfg",
+  "command": [
+   "sh",
+   "-c",
+   "printf \"%s\\n%s\\n\" \"$CERT\" \"$KEY\" > /tmp/site.pem; printf \"%s\\n\" \"$APP\" > /tmp/haproxy.cfg; exec haproxy -f /tmp/haproxy.cfg"
+  ]
+ },
+ {
+  "name": "caddy",
+  "image": "docker.io/library/caddy:2",
+  "kind": "web server",
+  "port": 8443,
+  "app": "apps/Caddyfile",
+  "command": [
+   "sh",
+   "-c",
+   "printf \"%s\\n\" \"$APP\" > /tmp/Caddyfile; exec caddy run --config /tmp/Caddyfile --adapter caddyfile"
+  ]
+ },
+ {
+  "name": "traefik",
+  "image": "docker.io/library/traefik:v3",
+  "kind": "web server",
+  "port": 8443,
+  "command": [
+   "traefik",
+   "--entrypoints.websecure.address=:8443",
+   "--entrypoints.websecure.http.tls=true"
+  ]
+ },
+ {
+  "name": "envoy",
+  "image": "docker.io/envoyproxy/envoy:v1.34-latest",
+  "kind": "web server",
+  "port": 8443,
+  "tls": true,
+  "app": "apps/envoy.yaml",
+  "command": [
+   "sh",
+   "-c",
+   "echo \"$KEY\" > /tmp/key.pem; echo \"$CERT\" > /tmp/cert.pem; printf \"%s\\n\" \"$APP\" > /tmp/envoy.yaml; exec envoy -c /tmp/envoy.yaml"
+  ]
+ },
+ {
+  "name": "kong",
+  "image": "docker.io/library/kong:3.9",
+  "kind": "web server",
+  "port": 8000,
+  "env": [
+   "KONG_DATABASE=off",
+   "KONG_PROXY_LISTEN=0.0.0.0:8000",
+   "KONG_ADMIN_LISTEN=127.0.0.1:8001"
+  ],
+  "wait": 120
+ },
+ {
+  "name": "openssh-alpine",
+  "image": "docker.io/linuxserver/openssh-server:latest",
+  "kind": "ssh",
+  "port": 2222,
+  "env": [
+   "PUID=1000",
+   "PGID=1000",
+   "USER_NAME=selfsame"
+  ],
+  "wait": 120
+ },
+ {
+  "name": "openssh-debian",
+  "image": "docker.io/atmoz/sftp:debian",
+  "kind": "ssh",
+  "port": 22,
+  "command": [
+   "/entrypoint",
+   "selfsame:selfsame:::upload"
+  ]
+ },
+ {
+  "name": "gitea",
+  "image": "docker.io/gitea/gitea:1",
+  "kind": "app",
+  "port": 3000,
+  "path": "/user/login",
+  "wait": 120,
+  "env": [
+   "GITEA__security__INSTALL_LOCK=true",
+   "GITEA__database__DB_TYPE=sqlite3"
+  ]
+ },
+ {
+  "name": "phpmyadmin",
+  "image": "docker.io/library/phpmyadmin:5",
+  "kind": "app",
+  "port": 80
+ },
+ {
+  "name": "adminer",
+  "image": "docker.io/library/adminer:5",
+  "kind": "app",
+  "port": 8080
+ },
+ {
+  "name": "redmine",
+  "image": "docker.io/library/redmine:6",
+  "kind": "app",
+  "port": 3000,
+  "path": "/login",
+  "memory": "2G",
+  "wait": 300
+ },
+ {
+  "name": "jenkins",
+  "image": "docker.io/jenkins/jenkins:lts-jdk21",
+  "kind": "app",
+  "port": 8080,
+  "path": "/login",
+  "memory": "2G",
+  "wait": 300
+ },
+ {
+  "name": "keycloak",
+  "image": "quay.io/keycloak/keycloak:26.3",
+  "kind": "app",
+  "port": 8080,
+  "memory": "2G",
+  "wait": 300,
+  "command": [
+   "/opt/keycloak/bin/kc.sh",
+   "start-dev"
+  ],
+  "env": [
+   "KC_BOOTSTRAP_ADMIN_USERNAME=admin",
+   "KC_BOOTSTRAP_ADMIN_PASSWORD=selfsame"
+  ],
+  "path": "/realms/master/protocol/openid-connect/auth?client_id=security-admin-console&redirect_uri=http%3A%2F%2Flocalhost%2Fadmin%2Fmaster%2Fconsole%2F&response_type=code&scope=openid"
+ },
+ {
+  "name": "jupyter",
+  "image": "quay.io/jupyter/base-notebook:python-3.12",
+  "kind": "app",
+  "port": 8888,
+  "path": "/login",
+  "wait": 180
+ },
+ {
+  "name": "vault",
+  "image": "docker.io/hashicorp/vault:1.20",
+  "kind": "app",
+  "port": 8200,
+  "command": [
+   "vault",
+   "server",
+   "-dev",
+   "-dev-listen-address=0.0.0.0:8200"
+  ],
+  "env": [
+   "VAULT_DEV_ROOT_TOKEN_ID=selfsame-root",
+   "SKIP_SETCAP=1"
+  ],
+  "probes": [
+   {
+    "name": "vault sys/tools/random",
+    "command": "VAULT_ADDR=http://127.0.0.1:8200 VAULT_TOKEN=selfsame-root vault write -f -field=random_bytes sys/tools/random/32"
+   }
+  ]
+ },
+ {
+  "name": "syncthing",
+  "image": "docker.io/syncthing/syncthing:2",
+  "kind": "app",
+  "port": 8384,
+  "wait": 120
+ },
+ {
+  "name": "node",
+  "image": "docker.io/library/node:24-slim",
+  "kind": "runtime",
+  "port": 8080,
+  "app": "../apps/server.js",
+  "command": [
+   "sh",
+   "-c",
+   "printf \"%s\\n\" \"$APP\" > /tmp/app.js; exec node /tmp/app.js"
+  ]
+ },
+ {
+  "name": "bun",
+  "image": "docker.io/oven/bun:1",
+  "kind": "runtime",
+  "port": 8080,
+  "app": "apps/bun.js",
+  "command": [
+   "sh",
+   "-c",
+   "printf \"%s\\n\" \"$APP\" > /tmp/app.js; exec bun /tmp/app.js"
+  ]
+ },
+ {
+  "name": "deno",
+  "image": "docker.io/denoland/deno:2.9.10",
+  "kind": "runtime",
+  "port": 8080,
+  "app": "apps/deno.ts",
+  "command": [
+   "sh",
+   "-c",
+   "printf \"%s\\n\" \"$APP\" > /tmp/app.ts; exec deno run --allow-net /tmp/app.ts"
+  ]
+ },
+ {
+  "name": "python",
+  "image": "docker.io/library/python:3.13-slim",
+  "kind": "runtime",
+  "port": 8080,
+  "app": "../apps/server.py",
+  "command": [
+   "sh",
+   "-c",
+   "printf \"%s\\n\" \"$APP\" > /tmp/app.py; exec python /tmp/app.py"
+  ]
+ },
+ {
+  "name": "php",
+  "image": "docker.io/library/php:8.4-cli",
+  "kind": "runtime",
+  "port": 8080,
+  "app": "apps/app.php",
+  "command": [
+   "sh",
+   "-c",
+   "printf \"%s\\n\" \"$APP\" > /tmp/app.php; exec php -S 0.0.0.0:8080 /tmp/app.php"
+  ]
+ },
+ {
+  "name": "ruby",
+  "image": "docker.io/library/ruby:3.4-slim",
+  "kind": "runtime",
+  "port": 8080,
+  "app": "apps/app.rb",
+  "command": [
+   "sh",
+   "-c",
+   "printf \"%s\\n\" \"$APP\" > /tmp/app.rb; exec ruby /tmp/app.rb"
+  ]
+ },
+ {
+  "name": "go",
+  "image": "docker.io/library/golang:1.25",
+  "kind": "runtime",
+  "port": 8080,
+  "app": "apps/app.go",
+  "memory": "2G",
+  "wait": 240,
+  "command": [
+   "sh",
+   "-c",
+   "mkdir -p /tmp/app && printf \"%s\\n\" \"$APP\" > /tmp/app/main.go && cd /tmp/app && exec go run main.go"
+  ]
+ },
+ {
+  "name": "java",
+  "image": "docker.io/library/eclipse-temurin:21-jdk",
+  "kind": "runtime",
+  "port": 8080,
+  "app": "apps/App.java",
+  "wait": 120,
+  "command": [
+   "sh",
+   "-c",
+   "printf \"%s\\n\" \"$APP\" > /tmp/App.java; exec java /tmp/App.java"
+  ]
+ }
+]

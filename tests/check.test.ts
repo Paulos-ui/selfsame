@@ -109,9 +109,9 @@ after(async () => {
   for (const server of servers) server.close();
 });
 
-const run = (probes: { name: string; command: string }[] = []): Promise<Report> => {
+const run = (probes: { name: string; command: string }[] = [], path?: string): Promise<Report> => {
   twins.length = 0;
-  return check(client, machine, { draws: 3, probes, signal: AbortSignal.timeout(50_000), say: () => {} });
+  return check(client, machine, { draws: 3, probes, ...(path ? { path } : {}), signal: AbortSignal.timeout(50_000), say: () => {} });
 };
 
 test("names the programs that repeat, clears the one that does not, and leaves nothing behind", async () => {
@@ -155,6 +155,17 @@ test("looks inside TLS, at the handshake and at the page", async (t) => {
   const [shop] = (await run()).subjects;
   assert.equal(shop!.protocol, "https");
   assert.deepEqual(Object.fromEntries(shop!.findings.map((f) => [f.label, f.state])), { "TLS server random": "independent", "TLS key share": "independent", token: "repeated" });
+});
+
+test("asks HTTP servers for the page it is given", async () => {
+  // As many apps do: the front page says nothing, and the sign-in page sets a session cookie.
+  const shop = (next: () => string) =>
+    listen(createHttp((asked, answer) => (asked.url === "/login" ? answer.setHeader("Set-Cookie", `session=${next()}; HttpOnly`) : answer).end("welcome")));
+  inside.clear();
+  inside.set(8080, { program: "shop", ports: await serve(shop, memory("same"), memory("same")) });
+  assert.equal((await run()).verdict, "inconclusive");
+  const [asked] = (await run([], "/login")).subjects;
+  assert.deepEqual(Object.fromEntries(asked!.findings.map((f) => [f.label, f.state])), { "header session": "repeated" });
 });
 
 test("catches a program that makes its random state on first use", async () => {

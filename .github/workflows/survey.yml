@@ -1,0 +1,72 @@
+# Checks widely used images on real virtax: does a clone repeat the random values of its source?
+# One image per runner. An image that does not start is recorded, and does not fail the run.
+name: survey
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [experiments/survey/**, .github/workflows/survey.yml]
+permissions:
+  contents: read
+concurrency:
+  group: survey-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  list:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      names: ${{ steps.names.outputs.names }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: names
+        run: echo "names=$(node -e 'console.log(JSON.stringify(require("./experiments/survey/cases.json").map((one) => one.name)))')" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: list
+    name: survey ${{ matrix.name }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 17
+      matrix:
+        name: ${{ fromJSON(needs.list.outputs.names) }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --ignore-scripts
+      - uses: ./.github/actions/virtax
+      - name: Check ${{ matrix.name }}
+        run: bash experiments/survey/run.sh ${{ matrix.name }}
+      - name: Show the outcome
+        if: always()
+        run: |
+          cd experiments/survey/results 2>/dev/null || exit 0
+          { echo '```'; cat ${{ matrix.name }}.status.json ${{ matrix.name }}.txt 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: What virtax logged
+        if: failure()
+        run: sudo journalctl --no-pager -u 'virtax*' -n 120
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: survey-${{ matrix.name }}
+          path: experiments/survey/results
+          if-no-files-found: ignore
+
+  report:
+    needs: [list, check]
+    if: ${{ !cancelled() && needs.list.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { pattern: survey-*, merge-multiple: true, path: results }
+      - run: node experiments/survey/report.mjs results | tee results/survey.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: survey-report, path: results }

@@ -31,3 +31,5 @@
 - VirtaxPulse resets its own agent's identity in a clone.
 
 Neither checks whether other people's programs repeat values. Read from their READMEs on 26 December 2026.
+- **Survey of popular images:** 34 images, chosen so that each kind of random value a client can see is covered: TLS handshakes from OpenSSL, BoringSSL and Go, SSH key exchange cookies, session cookies and CSRF tokens on sign-in pages, Redis passwords, database salts. Plus the usual random functions of eight language runtimes. Configs are as close to the image's own as starting allows. MinIO was left out because its images are no longer on Docker Hub, MongoDB and RabbitMQ because the detector does not speak their protocols.
+- **`--path` for the detector:** many applications give out their session and CSRF tokens only on the sign-in page, so asking only for `/` would miss them.

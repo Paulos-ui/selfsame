@@ -103,6 +103,20 @@ It cannot see:
 - a random value that stays the same inside each twin, such as a token made once at start. It looks like a setting, so the JSON report lists it as constant
 - values built by a program from a counter in a way that looks random. They are reported as repeating
 
+## The survey
+
+[A survey](experiments/survey) runs the detector on 34 widely used images on real virtax, one image per GitHub runner: databases and caches, web servers and proxies, SSH servers, applications, and language runtimes. It asks each what any client could ask: a TLS handshake, the page that hands out a session, a Redis password, a database login salt. For PostgreSQL, ClickHouse and Vault it also runs one query inside each clone. Each language runtime serves a few lines that print what its usual random functions give.
+
+**No results yet.** The table will go here after the first run, with a link to it.
+
+What it can and cannot say:
+
+- "Repeats" means that two clones of one running machine gave the same random value. The cause is the clone, not a fault of that software in normal use.
+- "No repeat seen" covers only what was asked. Other parts of the same program may still repeat.
+- The setups are mine and kept small. Some images needed a certificate or a setting to start, and those are in [the list](experiments/survey/cases.json). An image that does not start is reported as such, not left out.
+
+To run one image yourself: `bash experiments/survey/run.sh redis`, with `VIRTAX_API` and `VIRTAX_API_KEY` set.
+
 ## The experiment
 
 [`experiments/clone/run.sh`](experiments/clone/run.sh) starts an app, lets it draw a few values, clones the running machine and asks both machines for new ones.

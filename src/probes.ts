@@ -16,7 +16,11 @@ export interface Answers {
 const greetingWait = 400;
 const answerWait = 2000;
 
-const request = "GET / HTTP/1.1\r\nHost: localhost\r\nUser-Agent: selfsame\r\nAccept: */*\r\nConnection: close\r\n\r\n";
+/** What an HTTP server is asked. Many apps hand out their tokens and cookies only on a page such as /login. */
+export function request(path = "/"): string {
+  if (!/^\/[\x21-\x7e]*$/.test(path)) throw new Error(`A path starts with / and has no spaces, not ${JSON.stringify(path)}`);
+  return `GET ${path} HTTP/1.1\r\nHost: localhost\r\nUser-Agent: selfsame\r\nAccept: */*\r\nConnection: close\r\n\r\n`;
+}
 
 async function ask<T>(dial: Dial, talk: (wire: Wire) => Promise<T>): Promise<T> {
   const wire = new Wire(await dial());
@@ -78,7 +82,7 @@ export function isWhole(answer: string): boolean {
   return /^transfer-encoding:.*chunked/im.test(answer.slice(0, split)) && answer.endsWith("0\r\n\r\n");
 }
 
-async function overTls(dial: Dial): Promise<{ values: Value[]; http: boolean } | undefined> {
+async function overTls(dial: Dial, path: string): Promise<{ values: Value[]; http: boolean } | undefined> {
   const tunnel = await dial();
   let first = Buffer.alloc(0);
   const stream = asStream(tunnel, (chunk) => {
@@ -96,7 +100,7 @@ async function overTls(dial: Dial): Promise<{ values: Value[]; http: boolean } |
       resolve(hello.length === 0 ? undefined : { values: [...hello, ...(http ? fromHttp(answer) : [])], http });
     };
     const timer = setTimeout(finish, answerWait);
-    socket.on("secureConnect", () => socket.write(request));
+    socket.on("secureConnect", () => socket.write(request(path)));
     socket.on("data", (chunk: Buffer) => {
       answer += chunk.toString("latin1");
       if (isWhole(answer)) finish();
@@ -114,14 +118,15 @@ const redis = (dial: Dial, command: string) =>
     return answer.toString("latin1");
   });
 
-const http = (dial: Dial) =>
+const http = (dial: Dial, path: string) =>
   ask(dial, async (wire) => {
-    await wire.write(request);
+    await wire.write(request(path));
     return (await wire.read((held) => isWhole(held.toString("latin1")), answerWait)).toString("latin1");
   });
 
 /** Finds out what a port speaks, then draws from it. Both twins are asked the same things in the same order. */
-export async function interrogate(dial: Dial, draws: number): Promise<Answers> {
+export async function interrogate(dial: Dial, draws: number, path = "/"): Promise<Answers> {
+  request(path);
   const again = async (draw: () => Promise<readonly Value[]>) => {
     const values: Value[] = [];
     for (let i = 0; i < draws; i += 1) values.push(...(await draw()));
@@ -157,9 +162,9 @@ export async function interrogate(dial: Dial, draws: number): Promise<Answers> {
     };
   }
 
-  const secure = await overTls(dial);
-  if (secure) return { protocol: secure.http ? "https" : "tls", values: await again(async () => (await overTls(dial))?.values ?? []) };
+  const secure = await overTls(dial, path);
+  if (secure) return { protocol: secure.http ? "https" : "tls", values: await again(async () => (await overTls(dial, path))?.values ?? []) };
 
-  if ((await http(dial)).startsWith("HTTP/")) return { protocol: "http", values: await again(async () => fromHttp(await http(dial))) };
+  if ((await http(dial, path)).startsWith("HTTP/")) return { protocol: "http", values: await again(async () => fromHttp(await http(dial, path))) };
   return { protocol: "unknown", values: [], note: "it answered nothing Selfsame understands" };
 }

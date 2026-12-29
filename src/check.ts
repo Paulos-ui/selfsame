@@ -13,6 +13,8 @@ export interface Probe {
 export interface Options {
   readonly draws: number;
   readonly probes: readonly Probe[];
+  /** What HTTP servers are asked for, / unless given. */
+  readonly path?: string;
   readonly signal: AbortSignal;
   readonly say: (line: string) => void;
 }
@@ -53,7 +55,7 @@ export function judge(subjects: readonly Subject[], kernelRepeats: boolean): { v
   return { verdict: "inconclusive", why: "No random value was found to compare. Give a --probe command that prints one." };
 }
 
-export async function check(client: Client, machine: MachineId, { draws, probes, signal, say }: Options): Promise<Report> {
+export async function check(client: Client, machine: MachineId, { draws, probes, path, signal, say }: Options): Promise<Report> {
   const source = await client.machine.get(machine);
   const text = new TextDecoder();
   const run = async (twin: OciMachine, script: string) => {
@@ -70,7 +72,7 @@ export async function check(client: Client, machine: MachineId, { draws, probes,
   const question = async (twin: OciMachine): Promise<{ asked: Asked[]; kernel: string[] }> => {
     const asked: Asked[] = [];
     for (const { port, program, pid } of await listeners(twin)) {
-      const answers = await interrogate(() => client.machine.tunnel(twin, port, { signal }), draws);
+      const answers = await interrogate(() => client.machine.tunnel(twin, port, { signal }), draws, path);
       asked.push({ program, pid, port, ...answers });
     }
     for (const probe of probes) {
