@@ -1,6 +1,6 @@
 /** The whole check: a rehearsal, two twins, the same questions to both, and a verdict. */
 import type { Client, MachineId, OciMachine } from "virtax";
-import { listenersScript, readListeners, type Listener } from "./inside.ts";
+import { identityScript, listenersScript, readIdentity, readListeners, type Listener } from "./inside.ts";
 import { interrogate } from "./probes.ts";
 import { withTwins } from "./twins.ts";
 import { compare, extract, type Finding, type Value } from "./values.ts";
@@ -50,7 +50,7 @@ export function judge(subjects: readonly Subject[], kernelRepeats: boolean): { v
   if (kernelRepeats) return { verdict: "invalid", why: "Both twins got the same values from the kernel, which virtax renews in every clone. Something is wrong with this check or this host." };
   const states = subjects.flatMap((subject) => subject.findings.map((finding) => finding.state));
   const [repeated, independent] = [states.filter((s) => s === "repeated").length, states.filter((s) => s === "independent").length];
-  if (repeated > 0) return { verdict: "fail", why: `${repeated} of ${repeated + independent} random values repeat in a clone.` };
+  if (repeated > 0) return { verdict: "fail", why: `${repeated} of ${repeated + independent} values that should differ are the same in a clone.` };
   if (independent > 0) return { verdict: "pass", why: `None of the ${independent} random values seen repeat in a clone. Programs that were not asked are not covered.` };
   return { verdict: "inconclusive", why: "No random value was found to compare. Give a --probe command that prints one." };
 }
@@ -69,7 +69,7 @@ export async function check(client: Client, machine: MachineId, { draws, probes,
     return readListeners(output);
   };
 
-  const question = async (twin: OciMachine): Promise<{ asked: Asked[]; kernel: string[] }> => {
+  const question = async (twin: OciMachine): Promise<{ asked: Asked[]; kernel: string[]; identity: Map<string, string> }> => {
     const asked: Asked[] = [];
     for (const { port, program, pid } of await listeners(twin)) {
       const answers = await interrogate(() => client.machine.tunnel(twin, port, { signal }), draws, path);
@@ -81,13 +81,13 @@ export async function check(client: Client, machine: MachineId, { draws, probes,
       for (let i = 0; i < draws; i += 1) {
         const { code, output, errors } = await run(twin, probe.command);
         if (code !== 0) note = `it ended with code ${code}: ${errors.trim().slice(0, 200)}`;
-        values.push(...extract(output));
+        values.push(...extract(output).map((value) => ({ ...value, draw: i })));
       }
       asked.push({ program: probe.name, protocol: "command", values, ...(note ? { note } : {}) });
     }
     const kernel: string[] = [];
     for (let i = 0; i < draws; i += 1) kernel.push((await run(twin, "cat /proc/sys/kernel/random/uuid")).output.trim());
-    return { asked, kernel };
+    return { asked, kernel, identity: readIdentity((await run(twin, identityScript)).output) };
   };
 
   say(`Capturing ${source.name ?? source.id} and rehearsing in a copy of it`);
@@ -103,6 +103,8 @@ export async function check(client: Client, machine: MachineId, { draws, probes,
       if (!other) return { ...subject, findings: [], note: "it ran in only one of the twins" };
       return { ...subject, findings: compare(values, other.values) };
     });
+    const identity = sameIdentity(a.identity, b.identity);
+    if (identity) subjects.push(identity);
     return {
       machine: source.id,
       ...(source.name ? { name: source.name } : {}),
@@ -112,4 +114,15 @@ export async function check(client: Client, machine: MachineId, { draws, probes,
       subjects,
     };
   });
+}
+
+/** The files that name the machine, compared between the twins. A file in both with the same contents is shared by every clone. */
+export function sameIdentity(first: ReadonlyMap<string, string>, second: ReadonlyMap<string, string>): Subject | undefined {
+  const findings: Finding[] = [];
+  for (const [file, hash] of first) {
+    const other = second.get(file);
+    if (other === undefined) continue;
+    findings.push(other === hash ? { label: file, state: "repeated", drawn: 1, shared: 1, example: `sha256 ${hash.slice(0, 16)}…` } : { label: file, state: "independent", drawn: 1, shared: 0 });
+  }
+  return findings.length > 0 ? { program: "machine identity", protocol: "files", findings } : undefined;
 }

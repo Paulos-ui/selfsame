@@ -37,3 +37,26 @@ export function readListeners(output: string): Listener[] {
     .map(([port, inode]) => ({ port, ...(holders.get(inode) ?? { pid: 0, program: "unknown program" }) }))
     .sort((a, b) => a.port - b.port);
 }
+
+/**
+ * Files that name the machine. A program makes them once, at its first start, so every clone of a point has the same
+ * ones. virtax renews the kernel's randomness, the addresses and the host name in a clone, but not these. Only a hash
+ * of each leaves the twin.
+ */
+export const identityScript = `
+for f in /etc/machine-id /var/lib/dbus/machine-id /etc/ssh/ssh_host_*_key; do
+  [ -s "$f" ] || continue
+  case $(cat "$f" 2>/dev/null) in uninitialized) continue;; esac
+  h=$( (sha256sum < "$f" || cksum < "$f") 2>/dev/null | cut -d' ' -f1)
+  [ -n "$h" ] && echo "$f $h"
+done
+exit 0`;
+
+export function readIdentity(output: string): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const line of output.split("\n")) {
+    const match = /^(\/\S+) (\S+)$/.exec(line.trim());
+    if (match) found.set(match[1]!, match[2]!);
+  }
+  return found;
+}

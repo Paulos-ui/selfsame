@@ -17,15 +17,15 @@ jobs:
     defaults:
       run: { working-directory: repair }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with: { persist-credentials: false }
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with: { go-version-file: repair/go.mod, cache: false }
       - run: test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
       - run: go vet ./...
       - run: go test -race -count=1 ./...
       - run: CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o selfsame-repair .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with: { name: selfsame-repair, path: repair/selfsame-repair }
 
   repair:
@@ -36,14 +36,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [nginx, nginx-tls, redis, node, python]
+        app: [nginx, nginx-tls, redis, node, python, identity]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with: { persist-credentials: false }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with: { node-version: 24, cache: npm }
       - run: npm ci --ignore-scripts
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with: { name: selfsame-repair, path: repair }
       - name: Serve the repair's image on this runner
         id: image
@@ -67,8 +67,9 @@ jobs:
       - name: Before and after for ${{ matrix.app }}
         run: bash experiments/repair/run.sh ${{ matrix.app }}
       - name: What a clone of ${{ matrix.app }} says before its repair is done
-        # Its own step, so that a failed repair does not hide it. TLS adds nothing here: the program is the same.
-        if: ${{ !cancelled() && matrix.app != 'nginx-tls' }}
+        # Its own step, so that a failed repair does not hide it. TLS adds nothing here: the program is the same, and a
+        # machine id is not an answer to a request.
+        if: ${{ !cancelled() && matrix.app != 'nginx-tls' && matrix.app != 'identity' }}
         run: bash experiments/window/run.sh ${{ matrix.app }}
       - name: Show the reports
         if: always()
@@ -81,7 +82,7 @@ jobs:
       - name: What virtax logged
         if: failure()
         run: sudo journalctl --no-pager -u 'virtax*' -n 150
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: repair-${{ matrix.app }}

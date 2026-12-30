@@ -21,6 +21,10 @@ setup() {
     python) IMAGE=docker.io/library/python:3.13-slim; COMMAND=(python -c "$(cat "$APPS/server.py")") ;;
     # Draws from the kernel every time, so it has to pass.
     python-safe) IMAGE=docker.io/library/python:3.13-slim; COMMAND=(python -c "$(grep -v getrandbits "$APPS/server.py" | sed 's/^import random, /import /')") ;;
+    # Writes a machine id at its first start, as systemd does, then serves only what it draws from the kernel. So the
+    # id is the one thing a clone can share with its source.
+    identity) IMAGE=docker.io/library/python:3.13-slim
+      COMMAND=(sh -c 'tr -d - < /proc/sys/kernel/random/uuid > /etc/machine-id; exec python -c "$0"' "$(grep -v getrandbits "$APPS/server.py" | sed 's/^import random, /import /')") ;;
     *) echo "unknown case: $1" >&2; return 2 ;;
   esac
 }
@@ -33,6 +37,8 @@ repair_flags() {
   local program hold=${2:+\"hold\":$2}
   case $1 in
     nginx | nginx-tls) FLAGS=(--service selfsame ${hold:+--config "selfsame={$hold}"}); return ;;
+    # Nothing to restart: the repair only writes a new /etc/machine-id.
+    identity) FLAGS=(--service selfsame); return ;;
     redis) program=redis-server ;;
     node) program=node ;;
     python) program=python3.13 ;;

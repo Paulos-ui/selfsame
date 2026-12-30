@@ -29,6 +29,7 @@ type service struct {
 	config  config
 	last    []Result
 
+	root  string    // where the machine's files are, / unless a test says otherwise
 	held  []process // what stands still for a capture
 	since time.Time
 	turn  int
@@ -101,6 +102,19 @@ func (s *service) renewAll(until time.Time) error {
 		return err
 	}
 	results := make([]Result, len(rules))
+	var identity error
+	if !s.config.keep && s.root != "" {
+		began := time.Now()
+		var written []string
+		written, identity = renewIdentity(s.root)
+		if identity != nil || len(written) > 0 {
+			r := Result{Rule: Rule{Program: "/etc/machine-id", How: "rewrite"}, Renewed: identity == nil, Millis: time.Since(began).Milliseconds()}
+			if identity != nil {
+				r.Why = identity.Error()
+			}
+			defer func() { s.last = append(s.last, r) }()
+		}
+	}
 	var wait sync.WaitGroup
 	for i, rule := range rules {
 		wait.Add(1)
@@ -122,6 +136,9 @@ func (s *service) renewAll(until time.Time) error {
 		if !r.Renewed {
 			failed = append(failed, r.Program+": "+r.Why)
 		}
+	}
+	if identity != nil {
+		failed = append(failed, "/etc/machine-id: "+identity.Error())
 	}
 	if len(failed) > 0 {
 		return errors.New(strings.Join(failed, "; "))
@@ -164,7 +181,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	s := &service{config: config{rules: usual}, machine: machine{
+	s := &service{root: "/", config: config{rules: usual}, machine: machine{
 		look:  func() ([]process, error) { return processes("/proc") },
 		send:  kill,
 		pause: func() { time.Sleep(10 * time.Millisecond) },

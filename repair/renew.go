@@ -34,13 +34,15 @@ type config struct {
 	rules []Rule
 	asked bool          // the rules come from the config
 	hold  time.Duration // the longest the programs stand still for a capture, or 0 to leave them running
+	keep  bool          // keep /etc/machine-id as the point had it
 }
 
 func parse(given []byte) (config, error) {
 	usually := config{rules: usual}
 	var parsed struct {
-		Hold     int64  `json:"hold"` // milliseconds
-		Programs []Rule `json:"programs"`
+		Hold      int64  `json:"hold"` // milliseconds
+		Programs  []Rule `json:"programs"`
+		MachineID *bool  `json:"machine_id"` // false keeps the point's /etc/machine-id
 	}
 	if len(given) > 0 {
 		if err := json.Unmarshal(given, &parsed); err != nil {
@@ -51,6 +53,7 @@ func parse(given []byte) (config, error) {
 		return config{}, fmt.Errorf("hold must be 1000 to 30000 milliseconds, not %d", parsed.Hold)
 	}
 	usually.hold = time.Duration(parsed.Hold) * time.Millisecond
+	usually.keep = parsed.MachineID != nil && !*parsed.MachineID
 	if parsed.Programs == nil {
 		return usually, nil
 	}
@@ -62,7 +65,7 @@ func parse(given []byte) (config, error) {
 			return config{}, fmt.Errorf("%s: how must be reload or restart, not %q", rule.Program, rule.How)
 		}
 	}
-	return config{rules: parsed.Programs, asked: true, hold: usually.hold}, nil
+	return config{rules: parsed.Programs, asked: true, hold: usually.hold, keep: usually.keep}, nil
 }
 
 // machine is what a renewal needs of the system, so that tests can stand in for it.

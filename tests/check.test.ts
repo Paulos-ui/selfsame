@@ -21,6 +21,8 @@ const servers: Server[] = [];
 /** Port inside the machine, to the servers that stand for it in the rehearsal, the first and the second twin. */
 const inside = new Map<number, { program: string; ports: number[] }>();
 let kernel = () => randomUUID() as string;
+/** What the files that name a machine hash to, in the twin with this turn. */
+let identity = (_turn: number) => "";
 const twins: string[] = [];
 const turn = (id: string) => {
   if (!twins.includes(id)) twins.push(id);
@@ -76,6 +78,7 @@ before(async () => {
         return { output: `${lines.join("\n")}\n`, code: 0 };
       }
       if (script.includes("random/uuid")) return { output: `${kernel()}\n`, code: 0 };
+      if (script.includes("/etc/machine-id")) return { output: identity(turn(id)), code: 0 };
       return script === "print-token" ? { output: `token=${turn(id)}${randomBytes(20).toString("hex")}\n`, code: 0 } : { errors: "no such command", code: 127 };
     },
     handlers: {
@@ -218,4 +221,18 @@ test("a kernel that repeats makes the check invalid", async () => {
 test("a server and its workers are one program, named after the oldest", () => {
   const output = "listen 00000000:1F90 55\nlisten 00000000000000000000000000000000:1F90 56\nholds socket:[55] 31 nginx\nholds socket:[55] 7 nginx\n";
   assert.deepEqual(readListeners(output), [{ port: 8080, program: "nginx", pid: 7 }]);
+});
+
+test("files that name the machine are compared, and one in both twins is shared by every clone", async () => {
+  inside.clear();
+  const before = identity;
+  identity = (turn) => `/etc/machine-id 9f2c\n/etc/ssh/ssh_host_ed25519_key k${turn}\n`;
+  try {
+    const report = await run();
+    const files = report.subjects.find((one) => one.program === "machine identity");
+    assert.deepEqual(Object.fromEntries(files!.findings.map((f) => [f.label, f.state])), { "/etc/machine-id": "repeated", "/etc/ssh/ssh_host_ed25519_key": "independent" });
+    assert.equal(report.verdict, "fail");
+  } finally {
+    identity = before;
+  }
 });
