@@ -44,3 +44,15 @@ test("counters are not random", () => {
   const count = ["00000a1b2c3d4e01", "00000a1b2c3d4e02", "00000a1b2c3d4e03"];
   assert.equal(state(count, count), "sequence");
 });
+
+test("fixed values that share a name, such as hashes of files in links, are not taken for fresh ones", () => {
+  const page = (draw: number) => ["a1b2c3d4e5f60718293a4b5c6d7e8f90", "0f1e2d3c4b5a69788796a5b4c3d2e1f0", "99aa88bb77cc66dd55ee44ff33001122"].map((value) => ({ label: "v", value, draw }));
+  const twin = [0, 1, 2].flatMap(page);
+  assert.deepEqual(compare(twin, twin).map(({ label, state }) => [label, state]), [["v", "constant"]]);
+  const withToken = (token: string, draw: number) => [...page(draw), { label: "v", value: token, draw }];
+  const tokens = ["5f3c9a1e7b2d48c6a0e4f1b39d7c2e58", "c81d4fe25a9b3e6f0d7c1a48b2e95f63", "3a7e1c9f5b2d84e60c1f7a3d9b5e2c48"];
+  const a = tokens.flatMap((token, draw) => withToken(token, draw));
+  const found = compare(a, a);
+  assert.deepEqual(found.map(({ state, shared }) => [state, shared]), [["repeated", 3]]);
+  assert.ok(tokens.includes(found[0]!.example!));
+});

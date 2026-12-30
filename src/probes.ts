@@ -129,7 +129,7 @@ export async function interrogate(dial: Dial, draws: number, path = "/"): Promis
   request(path);
   const again = async (draw: () => Promise<readonly Value[]>) => {
     const values: Value[] = [];
-    for (let i = 0; i < draws; i += 1) values.push(...(await draw()));
+    for (let i = 0; i < draws; i += 1) values.push(...(await draw()).map((value) => ({ ...value, draw: i })));
     return values;
   };
 

@@ -3,6 +3,8 @@
 export interface Value {
   readonly label: string;
   readonly value: string;
+  /** Which request gave it, when there were several. */
+  readonly draw?: number;
 }
 
 export type State = "repeated" | "independent" | "constant" | "sequence";
@@ -71,17 +73,30 @@ function isSequence(values: readonly string[]): boolean {
   });
 }
 
+/**
+ * The values of one label that were new to one request. A value that came back in two requests of the same twin is a
+ * setting, such as a hash of a file in a link, even when a page holds several of them under one name.
+ */
+function fresh(values: readonly Value[]): string[] {
+  const draws = new Map<string, Set<number | undefined>>();
+  for (const { value, draw } of values) draws.set(value, (draws.get(value) ?? new Set()).add(draw));
+  return [...draws].filter(([, seen]) => seen.size === 1 || seen.has(undefined)).map(([value]) => value);
+}
+
 export function compare(first: readonly Value[], second: readonly Value[]): Finding[] {
   const labels = new Set([...first, ...second].map((one) => one.label));
   return [...labels].map((label) => {
-    const of = (values: readonly Value[]) => [...new Set(values.filter((one) => one.label === label).map((one) => one.value))];
-    const [a, b] = [of(first), of(second)];
+    const of = (values: readonly Value[]) => values.filter((one) => one.label === label);
+    const distinct = (values: readonly Value[]) => [...new Set(values.map((one) => one.value))];
+    const [a, b] = [distinct(of(first)), distinct(of(second))];
+    const changing = fresh(of(first));
     const both = a.filter((value) => b.includes(value));
     const found = { label, drawn: a.length, shared: both.length };
     if (new Set([...a, ...b]).size === 1) return { ...found, state: "constant" };
-    if (a.length > 1 && isSequence(a)) return { ...found, state: "sequence" };
+    if (changing.length > 1 && isSequence(changing)) return { ...found, state: "sequence" };
     // Something that never changed inside a twin is a setting, unless the twins disagree on it.
-    if (both.length > 0 && a.length > 1) return { ...found, state: "repeated", example: both[0]! };
+    const repeated = changing.filter((value) => b.includes(value));
+    if (repeated.length > 0 && changing.length > 1) return { ...found, shared: repeated.length, state: "repeated", example: repeated[0]! };
     return { ...found, state: both.length > 0 ? "constant" : "independent" };
   });
 }
