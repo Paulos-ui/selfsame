@@ -1,113 +1,88 @@
-# Selfsame
+<p align="center"><img src="brand/logo.svg" alt="Selfsame" width="300"></p>
 
-Clone a running machine and you clone its memory, including the numbers its programs believe are random. Selfsame looks for values that a clone repeats from its source.
+<p align="center"><b>Finds and repairs the random values that a cloned virtual machine repeats from its source.</b><br>
+Built on <a href="https://github.com/boxd-sh/virtax">virtax</a> for the virtax holiday hackathon, 21 December 2026 to 2 January 2027.</p>
 
-Built for the [virtax holiday hackathon](https://virtax.dev/hackathon/), 21 December 2026 to 2 January 2027. All code here was written during the hackathon.
+<p align="center">
+<a href=".github/workflows/detector.yml"><img src="https://github.com/Paulos-ui/selfsame/actions/workflows/detector.yml/badge.svg" alt="detector on virtax"></a>
+<a href=".github/workflows/repair.yml"><img src="https://github.com/Paulos-ui/selfsame/actions/workflows/repair.yml/badge.svg" alt="repair on virtax"></a>
+<a href=".github/workflows/clone-experiment.yml"><img src="https://github.com/Paulos-ui/selfsame/actions/workflows/clone-experiment.yml/badge.svg" alt="clone experiment on virtax"></a>
+</p>
 
-## Status
+virtax can clone a running machine in a moment, memory and all. That is what makes it fast, and it is also the catch: the programs inside wake up in every clone holding the same random state their source had. Redis hands out the same passwords. nginx sends the same TLS server random to clients of different clones. Node.js gives the same `crypto.randomUUID()`. The kernel's own randomness is renewed in a clone; the programs never ask for it again.
 
-The problem is real and common: [a survey](#the-survey) of 34 widely used images found 15 of 30 that repeat random values in a clone. A detector finds them, a [repair](repair) renews them, and holding the programs for a capture closes the time in which a clone answers before its repair. On real virtax it catches [Redis, nginx, Node.js and Python](https://github.com/Paulos-ui/selfsame/actions/runs/51943134843) and passes a Python server that only uses safe sources. MariaDB 11.8 passed too: its login salt differs in each clone.
+I wanted to know how real this is, so I measured it on virtax first and built the tools after:
 
-In [the run of 26 December 2026](https://github.com/Paulos-ui/selfsame/actions/runs/51874488797) on virtax 0.1.21, source and clone were each asked for five new values after the clone was made:
+- **`selfsame check`** proves it for one machine. It clones the machine into two isolated twins, asks both the same questions over the network, and reports every value that should be new each time but comes back the same in both.
+- **A guest service** fixes it inside the machine. virtax calls it when a clone starts, and it reloads or restarts the programs that hold copied state.
+- **`selfsame capture`** closes the last gap. It stops those programs just before the capture, so no clone ever answers with its source's values, and lets the source go once the point is kept.
+- **A survey** ran the check on 34 widely used images on real virtax. **15 of the 30 that started repeat random values in a clone.**
 
-| App | Value | Same in clone | Same in separate machine |
-|---|---|---|---|
-| Redis 8 | `ACL GENPASS` | 5 of 5 | 0 |
-| nginx 1.29 | `$request_id` | 5 of 5 | 0 |
-| Node.js 24 | `crypto.randomUUID` | 5 of 5 | 0 |
-| Node.js 24 | `crypto.randomBytes` | 5 of 5 | 0 |
-| Node.js 24 | `Math.random` | 5 of 5 | 0 |
-| Python 3.13 | `random.getrandbits` | 5 of 5 | 0 |
-| Python 3.13 | `uuid.uuid4` | 0 of 5 | 0 |
-| Python 3.13 | `secrets.token_hex` | 0 of 5 | 0 |
+All code here was written during the hackathon.
 
-Values read straight from the kernel never repeated. [A second run](https://github.com/Paulos-ui/selfsame/actions/runs/51939594223) the same day gave the same counts. Each run makes one clone per app.
+![Real output of selfsame check on three machines](docs/check.svg)
 
-## The repair
+<sub>Output of three checks on virtax 0.1.21, from <a href="https://github.com/Paulos-ui/selfsame/actions/runs/51994342067">this run</a>.</sub>
 
-`repair/` is a virtax guest service. Init tells it when a machine has started from a point, and it gives the programs inside new random state. In [its second real run](https://github.com/Paulos-ui/selfsame/actions/runs/51998302171) each app was checked without it and with it:
+## Contents
 
-| App | How | Without | With | Took, in one clone |
-|---|---|---|---|---|
-| nginx 1.29 | reload | repeats | differs | 227 ms |
-| nginx 1.29 with TLS | reload | repeats | differs | 226 ms |
-| Python 3.13 | restart | repeats | differs | 1.5 s |
-| Redis 8 | restart | repeats | differs | 1.5 s |
-| Node.js 24 | restart | repeats | differs | 1.4 s |
+- [How it works](#how-it-works)
+- [What it found: 34 images](#what-it-found-34-images)
+- [Proving the problem first](#proving-the-problem-first)
+- [The repair](#the-repair)
+- [Holding the programs for a capture](#holding-the-programs-for-a-capture)
+- [Using it](#using-it)
+- [How it is tested](#how-it-is-tested)
+- [Design decisions](#design-decisions)
+- [Limits](#limits)
+- [Repository](#repository)
 
-In [the first run](https://github.com/Paulos-ui/selfsame/actions/runs/51994342149) one Node.js clone was not renewed, because Node.js did not end when asked to. That is fixed.
+## How it works
 
-A reload keeps nginx's open connections. **A restart loses what the program held only in memory**, so it happens only when the service's config names the program, and the machine needs `--when-it-ends restart`:
+![How Selfsame works on virtax](docs/how-it-works.svg)
 
-```sh
-vx machine create ... --service selfsame --when-it-ends restart \
-  --config 'selfsame={"programs":[{"program":"redis-server","how":"restart"}]}'
-```
+**The detector** ([`src/`](src)) never asks the machine you give it anything. It captures a point of it, starts a rehearsal copy from that point, and uses each program in the copy once, because some programs only make their random state on first use: twins of an idle program would look safe. Then it captures the copy and starts two twins from it. Each twin gets a network of its own with no way out, so it cannot reach what its source reaches. In both twins it finds the programs that listen, and asks each the same questions:
 
-**By itself, the repair is late: a clone gives copied values until it is done.** [A test](experiments/window) knocks on the clone's address from before the clone exists and compares each answer with what the source said next. In [this run](https://github.com/Paulos-ui/selfsame/actions/runs/52157238680), with three clones for each way:
+| Protocol | What it asks for |
+|---|---|
+| TLS | the server random and key share of a fresh handshake |
+| HTTP | random-looking headers, cookies and page values, on `/` or the page given with `--path` |
+| Redis | `ACL GENPASS` |
+| MySQL and MariaDB | the salt in the server's first packet |
+| SSH | the cookie of the key exchange |
+| any | a shell command of your own with `--probe` |
 
-| App | Without repair | Repair alone | Programs held for the capture |
-|---|---|---|---|
-| nginx 1.29 | copied to the end | copied for 493 to 514 ms | none copied in 6,809 answers |
-| Node.js 24 | copied to the end | copied for 197 to 198 ms | none copied in 6,135 answers |
-| Python 3.13 | copied to the end | copied for 204 to 207 ms | none copied in 5,993 answers |
-| Redis 8 | copied to the end | copied for 254 to 271 ms | none copied in 5,900 answers |
+A value counts as random only if it changes from one request to the next inside a twin. If such a value turns up in both twins, it repeats, and the report names the program that gave it. Then every copy, disk, network and point is removed, also when the check is stopped or fails.
 
-Times count from the clone's first answer. The held clones shared no value with each other either. Virtax gives a hook five seconds, then lets the clone go on without it.
+**The repair** ([`repair/`](repair)) is a guest service written in Go. It answers virtax's guest hooks over gRPC on a unix socket. After a machine starts from a point, it reloads nginx (SIGHUP) or restarts the programs its config names (SIGKILL, and virtax starts them again with `--when-it-ends restart`). With a `hold` in its config it also stops those programs (SIGSTOP) before a capture, waits until each of their processes is seen standing still, and only then lets the capture go on.
 
-### Holding the programs for a capture
+The virtax parts it uses:
 
-This closes that gap. It is off unless the config asks, with the longest time in milliseconds that the programs may stand still:
+| virtax | Used for |
+|---|---|
+| `machine.capture`, `point.get` | the moment that twins and clones start from |
+| `machine.create` from a point, `disk.copy` | the rehearsal copy and the two twins |
+| `network.create` with `egress: false` | twins that cannot reach anything outside |
+| `machine.tunnel` | asking each twin's ports from outside, the way a client would |
+| `machine.exec` | finding listening programs from `/proc`, and running `--probe` commands |
+| guest services, hooks `before-capture` and `after-start-from-point` | the repair and the hold, inside the machine |
+| `machine.service(...).unary` | `selfsame capture` releasing the source |
+| `machine.remove`, `network.remove`, `point.remove` | leaving nothing behind |
 
-```sh
---config 'selfsame={"hold":5000,"programs":[{"program":"redis-server","how":"restart"}]}'
-```
+## What it found: 34 images
 
-The programs are stopped before the capture, so a clone starts with them stopped. There, they only answer again once renewed. The source has the same memory and cannot tell that it is not the clone, so whoever captures has to say so. One command does both:
+![Survey: 15 of 30 widely used images repeat random values in a clone](docs/survey.svg)
 
-```sh
-POINT=$(node src/cli.ts capture "$SOURCE" --name before-deploy)
-```
+[The survey](experiments/survey) runs the detector on 34 widely used images on real virtax, [one GitHub runner per image](https://github.com/Paulos-ui/selfsame/actions/runs/52595039936): databases and caches, web servers and proxies, SSH servers, applications and language runtimes. It asks each what any client could ask: a TLS handshake, the page that hands out a session, a Redis password, a database login salt. For PostgreSQL, ClickHouse and Vault it also runs one query inside each clone. Each language runtime serves a few lines that print what its usual random functions give.
 
-It refuses a machine without the guest service or without a hold, and prints the point's id once the capture is over and the source has been let go. Its exit code is 1 if the programs did not stand still to the end, so that a script does not clone that point. Stopped with Ctrl-C, or after a failure, it still lets the source go and removes the point. Without the command, call `/selfsame.Repair/Release` on the source yourself after `vx point wait`. If nobody does, the source goes on by itself when the hold is over. What it costs:
+What stands out:
 
-- The source answers nothing from the start of the capture until the release: 331 to 579 ms in that run, one capture per app.
-- A clone's first answer comes later, by about 0.4 s for nginx and 1.4 to 1.7 s for the programs that restart.
-- A clone's programs that are set to restart end at once, without a chance to save. For nginx, connections that were open at the capture are cut in the clone.
-- A clone's program that cannot be renewed stays stopped, as no answer is better than a copied one.
-- If the capture, or a clone's start, takes longer than the hold, a clone may go on before its repair.
+- **TLS depends on the library.** nginx and HAProxy, both on OpenSSL, send the same server random from both clones. Caddy and Traefik (Go) and Envoy (BoringSSL) did not.
+- **Databases split.** Redis, Valkey and KeyDB repeat `ACL GENPASS` passwords, and MySQL repeats the salt it uses for logins. MariaDB, PostgreSQL and ClickHouse did not.
+- **The JavaScript runtimes repeat even their secure functions.** Node.js, Bun and Deno repeat `crypto.randomUUID`. Python, Ruby and Java repeat only their ordinary random functions, and PHP repeated neither.
 
-## The detector
-
-```sh
-npm ci --ignore-scripts
-export VIRTAX_API=... VIRTAX_API_KEY=...
-node src/cli.ts check MACHINE
-node src/cli.ts check MACHINE --probe 'ids=psql -Atc "select gen_random_uuid()"'
-```
-
-It needs Node.js 22.18 or later, and a running machine made from a container image that has `sh`, `cat` and `readlink`.
-
-1. It captures a point of the machine, which pauses it for a moment, and starts a copy from it. The machine itself is asked nothing.
-2. It uses the programs in that copy once, then clones the copy into two twins. Some programs only make their random state on first use, so twins of an idle program would look safe.
-3. Each copy gets a network of its own and may send nothing out.
-4. It finds the programs that listen inside, and asks each one in both twins for fresh values: HTTP headers and pages, the TLS handshake, Redis passwords, the MySQL login salt, the SSH key exchange. `--probe` adds a command of your own.
-5. A value that changes from one request to the next, but turns up in both twins, is reported as repeating, with the program that gave it.
-6. The copies, their disks, their networks and the points are removed.
-
-The exit code is 0 for a pass, 1 when a value repeats, and 2 when nothing could be concluded. A check that found no random value never passes.
-
-It cannot see:
-
-- programs that do not listen on a port, unless a `--probe` asks them
-- a random value that stays the same inside each twin, such as a token made once at start. It looks like a setting, so the JSON report lists it as constant
-- values built by a program from a counter in a way that looks random. They are reported as repeating
-
-## The survey
-
-[A survey](experiments/survey) runs the detector on 34 widely used images on real virtax, one image per GitHub runner: databases and caches, web servers and proxies, SSH servers, applications, and language runtimes. It asks each what any client could ask: a TLS handshake, the page that hands out a session, a Redis password, a database login salt. For PostgreSQL, ClickHouse and Vault it also runs one query inside each clone. Each language runtime serves a few lines that print what its usual random functions give.
-
-**In [the first run](https://github.com/Paulos-ui/selfsame/actions/runs/52595039936), on 29 December 2026, 15 of the 30 images that started repeat random values in a clone.** 13 showed no repeat, 2 gave nothing random to compare, and 4 did not start with my setup.
+<details>
+<summary>All 34 images</summary>
 
 | Image | Kind | Result | What repeats in the clone |
 |---|---|---|---|
@@ -146,42 +121,153 @@ It cannot see:
 | `eclipse-temurin:21-jdk` | runtime | **repeats** | `java.util.Random`, `ThreadLocalRandom` |
 | `php:8.4-cli` | runtime | no repeat seen | |
 
-Each image ran once, in one clone pair, so this is one observation per image. The nginx and HAProxy result is the TLS handshake itself: two clones send the same server random to their clients. Caddy, Traefik and Envoy, which use other TLS libraries, did not. In the language runtimes, the functions meant for security in Python, Ruby and Java gave different values, and so did both of PHP's, while the JavaScript runtimes repeated even `crypto.randomUUID`. I have not yet looked into what the Jupyter value is.
+</details>
 
-What it can and cannot say:
+Each image ran once, in one clone pair, on 29 December 2026, so this is one observation per image. "Repeats" means that two clones of one running machine gave the same random value: the cause is the clone, not a fault of that software in normal use. "No repeat seen" covers only what was asked, and other parts of the same program may still repeat. The setups are mine and kept small, and are all in [the list](experiments/survey/cases.json). An image that did not start with my setup is reported as such, not left out. I have not yet looked into what the Jupyter value is.
 
-- "Repeats" means that two clones of one running machine gave the same random value. The cause is the clone, not a fault of that software in normal use.
-- "No repeat seen" covers only what was asked. Other parts of the same program may still repeat.
-- The setups are mine and kept small. Some images needed a certificate or a setting to start, and those are in [the list](experiments/survey/cases.json). An image that does not start is reported as such, not left out.
+## Proving the problem first
 
-To run one image yourself: `bash experiments/survey/run.sh redis`, with `VIRTAX_API` and `VIRTAX_API_KEY` set.
+Before any tool, [an experiment](experiments/clone) started an app, let it draw a few values, cloned the running machine and asked both for five new values. Two controls must never repeat, or the run fails as invalid: values read straight from the kernel, and values from a machine booted separately from the same image. From [the run of 26 December 2026](https://github.com/Paulos-ui/selfsame/actions/runs/51874488797) on virtax 0.1.21:
 
-## The experiment
+| App | Value | Same in clone | Same in separate machine |
+|---|---|---|---|
+| Redis 8 | `ACL GENPASS` | 5 of 5 | 0 |
+| nginx 1.29 | `$request_id` | 5 of 5 | 0 |
+| Node.js 24 | `crypto.randomUUID` | 5 of 5 | 0 |
+| Node.js 24 | `crypto.randomBytes` | 5 of 5 | 0 |
+| Node.js 24 | `Math.random` | 5 of 5 | 0 |
+| Python 3.13 | `random.getrandbits` | 5 of 5 | 0 |
+| Python 3.13 | `uuid.uuid4` | 0 of 5 | 0 |
+| Python 3.13 | `secrets.token_hex` | 0 of 5 | 0 |
 
-[`experiments/clone/run.sh`](experiments/clone/run.sh) starts an app, lets it draw a few values, clones the running machine and asks both machines for new ones.
+Values read straight from the kernel never repeated. [A second run](https://github.com/Paulos-ui/selfsame/actions/runs/51939594223) the same day gave the same counts. The detector then caught [Redis, nginx, Node.js and Python](https://github.com/Paulos-ui/selfsame/actions/runs/51943134843) on real virtax, and passed a Python server that only uses safe sources.
 
-| App | Values compared |
-|---|---|
-| Redis 8, official image | `ACL GENPASS` passwords |
-| nginx 1.29, official image | `$request_id` |
-| Node.js 24, small test server | `crypto.randomUUID`, `crypto.randomBytes`, `Math.random` |
-| Python 3.13, small test server | `random.getrandbits`, `uuid.uuid4`, `secrets.token_hex` |
+## The repair
 
-Two controls must never repeat: values read straight from the kernel, and values from a machine booted separately from the same image. If either repeats, the run fails as invalid.
+In [its second real run](https://github.com/Paulos-ui/selfsame/actions/runs/51998302171) each app was checked without the repair and with it:
 
-It needs a virtax cluster, `vx` signed in, `jq` and Python 3:
+| App | How | Without | With | Took, in one clone |
+|---|---|---|---|---|
+| nginx 1.29 | reload | repeats | differs | 227 ms |
+| nginx 1.29 with TLS | reload | repeats | differs | 226 ms |
+| Python 3.13 | restart | repeats | differs | 1.5 s |
+| Redis 8 | restart | repeats | differs | 1.5 s |
+| Node.js 24 | restart | repeats | differs | 1.4 s |
+
+In [the first run](https://github.com/Paulos-ui/selfsame/actions/runs/51994342149) one Node.js clone was not renewed, because Node.js did not end when asked to. That is fixed.
+
+A reload keeps nginx's open connections. **A restart loses what the program held only in memory**, so it happens only when the service's config names the program, and the machine needs `--when-it-ends restart`:
 
 ```sh
-bash experiments/clone/run.sh
-CASES=redis bash experiments/clone/run.sh
+vx machine create ... --service selfsame --when-it-ends restart \
+  --config 'selfsame={"programs":[{"program":"redis-server","how":"restart"}]}'
 ```
 
-[The workflow](.github/workflows/clone-experiment.yml) installs virtax on a GitHub runner and runs all four. [Another](.github/workflows/detector.yml) runs the detector on the same apps, on nginx with TLS, on MariaDB, and on a Python server that has to pass.
+**By itself, the repair is late: a clone gives copied values until it is done.** [A test](experiments/window) knocks on the clone's address from before the clone exists, and compares each answer with what the source said next.
 
-## Tests
+![How long a clone hands out its source's values](docs/window.svg)
+
+| App | Without repair | Repair alone | Programs held for the capture |
+|---|---|---|---|
+| nginx 1.29 | copied to the end | copied for 493 to 514 ms | none copied in 6,809 answers |
+| Node.js 24 | copied to the end | copied for 197 to 198 ms | none copied in 6,135 answers |
+| Python 3.13 | copied to the end | copied for 204 to 207 ms | none copied in 5,993 answers |
+| Redis 8 | copied to the end | copied for 254 to 271 ms | none copied in 5,900 answers |
+
+From [this run](https://github.com/Paulos-ui/selfsame/actions/runs/52157238680), with three clones for each way. Times count from the clone's first answer. The held clones shared no value with each other either. virtax gives a hook five seconds, then lets the clone go on without it.
+
+## Holding the programs for a capture
+
+This closes that gap. It is off unless the config asks, with the longest time in milliseconds that the programs may stand still:
 
 ```sh
-npm run check
-npm test
-python3 tests/test_report.py
+--config 'selfsame={"hold":5000,"programs":[{"program":"redis-server","how":"restart"}]}'
+```
+
+The programs are stopped before the capture, so a clone starts with them stopped. There, they only answer again once renewed. The source has the same memory and cannot tell that it is not the clone, so whoever captures has to say so. One command does both:
+
+```sh
+POINT=$(node src/cli.ts capture "$SOURCE" --name before-deploy)
+```
+
+It refuses a machine without the guest service or without a hold, and prints the point's id once the capture is over and the source has been let go. Its exit code is 1 if the programs did not stand still to the end, so that a script does not clone that point. Stopped with Ctrl-C, or after a failure, it still lets the source go and removes the point. Without the command, call `/selfsame.Repair/Release` on the source yourself after `vx point wait`. If nobody does, the source goes on by itself when the hold is over. What it costs:
+
+- The source answers nothing from the start of the capture until the release: 331 to 579 ms in that run, one capture per app.
+- A clone's first answer comes later, by about 0.4 s for nginx and 1.4 to 1.7 s for the programs that restart.
+- A clone's programs that are set to restart end at once, without a chance to save. For nginx, connections that were open at the capture are cut in the clone.
+- A clone's program that cannot be renewed stays stopped, as no answer is better than a copied one.
+- If the capture, or a clone's start, takes longer than the hold, a clone may go on before its repair.
+
+## Using it
+
+It needs Node.js 22.18 or later, a virtax cluster, and a running machine made from a container image that has `sh`, `cat` and `readlink`.
+
+```sh
+npm ci --ignore-scripts
+export VIRTAX_API=... VIRTAX_API_KEY=...
+
+node src/cli.ts check MACHINE
+node src/cli.ts check MACHINE --path /login
+node src/cli.ts check MACHINE --probe 'ids=psql -Atc "select gen_random_uuid()"'
+node src/cli.ts check MACHINE --json report.json
+
+POINT=$(node src/cli.ts capture MACHINE --name before-deploy)
+```
+
+The exit code of a check is 0 for a pass, 1 when a value repeats, and 2 when nothing could be concluded, so it can stop a pipeline. A check that found no random value never passes.
+
+To build the repair image: `docker build -t selfsame-repair repair`. To run one survey image yourself: `bash experiments/survey/run.sh redis`, with `VIRTAX_API` and `VIRTAX_API_KEY` set.
+
+## How it is tested
+
+Everything above ran on real virtax, installed as a single-node cluster on a fresh GitHub runner by [an action](.github/actions/virtax) for each job. Each result links to its run, with its logs and reports.
+
+| Workflow | What it does on virtax |
+|---|---|
+| [clone experiment](.github/workflows/clone-experiment.yml) | clones four apps and counts repeated values, with both controls |
+| [detector](.github/workflows/detector.yml) | runs `selfsame check` on apps that must fail and one that must pass |
+| [repair](.github/workflows/repair.yml) | checks each app with and without the repair, and measures the gap with and without a hold |
+| [survey](.github/workflows/survey.yml) | 34 images, one runner each, and one report |
+
+Locally, without a cluster:
+
+```sh
+npm run check                 # TypeScript, strict
+npm test                      # detector, capture, values, window and survey tests on virtax's fake cluster
+python3 tests/test_report.py  # the experiment's report
+cd repair && go test -race ./...
+```
+
+## Design decisions
+
+- **The machine you check is asked nothing.** Asking it would use up its random state and change what you measure, so every question goes to copies.
+- **Two twins, not source and clone.** Comparing a clone with its source mixes in whatever the source did since. Two twins from one point start exactly equal.
+- **A rehearsal before the twins.** Programs that make their random state on first use would look safe as idle twins.
+- **No network out.** A twin that can reach its source's database or peers could change them.
+- **Never pass on nothing.** If no value was random, the result is inconclusive, not a pass.
+- **Hold only on request, and never forever.** The hold has a limit of 1 to 30 seconds, the source goes on by itself when it is over, and a program that cannot be renewed in a clone stays stopped: no answer is better than a copied one.
+
+More of the reasoning, with what was tried and dropped, is in [DECISIONS.md](DECISIONS.md).
+
+## Limits
+
+The detector cannot see:
+
+- programs that do not listen on a port, unless a `--probe` asks them
+- a random value that stays the same inside each twin, such as a token made once at start. It looks like a setting, so the JSON report lists it as constant
+- values built by a program from a counter in a way that looks random. They are reported as repeating
+
+The repair renews only programs it knows how to renew: nginx by reload, others by restart. Every result here comes from one single-node cluster on GitHub runners, with virtax 0.1.21.
+
+## Repository
+
+```
+src/                 the detector and the capture command (TypeScript, virtax SDK)
+repair/              the guest service: repair and hold (Go)
+experiments/clone/   the first experiment that proved the problem
+experiments/window/  how long a clone answers with copied values
+experiments/survey/  34 images and their report
+tests/               tests on virtax's fake cluster
+docs/                the figures in this README, drawn from run data by figures.py
+.github/             virtax installed on a runner, and the four workflows
 ```
