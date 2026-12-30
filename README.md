@@ -1,4 +1,9 @@
-<p align="center"><img src="brand/logo.svg" alt="Selfsame" width="300"></p>
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="brand/logo-dark.svg">
+<img src="brand/logo.svg" alt="Selfsame" width="300">
+</picture>
+</p>
 
 <p align="center"><b>Finds and repairs the random values that a cloned virtual machine repeats from its source.</b><br>
 Built on <a href="https://github.com/boxd-sh/virtax">virtax</a> for the virtax holiday hackathon, 21 December 2026 to 2 January 2027.</p>
