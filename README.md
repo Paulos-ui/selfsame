@@ -31,6 +31,7 @@ All code here was written during the hackathon.
 
 ## Contents
 
+- [What virtax renews, and what is left](#what-virtax-renews-and-what-is-left)
 - [How it works](#how-it-works)
 - [What it found: 34 images](#what-it-found-34-images)
 - [Proving the problem first](#proving-the-problem-first)
@@ -41,6 +42,12 @@ All code here was written during the hackathon.
 - [Design decisions](#design-decisions)
 - [Limits](#limits)
 - [Repository](#repository)
+
+## What virtax renews, and what is left
+
+A start from a point is virtax's own feature, and [its docs](https://docs.virtax.dev/concepts/points) say what a copy keeps. virtax gives each copy fresh kernel randomness (since 0.1.27 even the first random number after the start) and tells guest services that asked about the start. It leaves the rest to the programs: random state they already drew, and files such as `/etc/machine-id` that a system writes once and every copy of the point then shares.
+
+That second half is what Selfsame is for. It measures, over the network, what each program inside actually hands out, repairs it with the hook virtax provides, and holds the programs during a capture so that no copy answers before it is repaired. It also compares the files that name a machine, and writes each copy a machine id of its own.
 
 ## How it works
 
@@ -128,7 +135,7 @@ What stands out:
 
 </details>
 
-Each image ran once, in one clone pair, on 29 December 2026, so this is one observation per image. "Repeats" means that two clones of one running machine gave the same random value: the cause is the clone, not a fault of that software in normal use. "No repeat seen" covers only what was asked, and other parts of the same program may still repeat. The setups are mine and kept small, and are all in [the list](experiments/survey/cases.json). An image that did not start with my setup is reported as such, not left out. I have not yet looked into what the Jupyter value is.
+Each image ran once, in one clone pair, on 29 December 2026, so this is one observation per image. "Repeats" means that two clones of one running machine gave the same random value: the cause is the clone, not a fault of that software in normal use. "No repeat seen" covers only what was asked, and other parts of the same program may still repeat. The setups are mine and kept small, and are all in [the list](experiments/survey/cases.json). An image that did not start with my setup is reported as such, not left out. The Jupyter value turned out to be a false alarm: its sign-in page links several files, each named with a fixed hash, and the detector took them for one value that changes. It now counts a value as fresh only when one request gave it, and the next survey will show Jupyter without it.
 
 ## Proving the problem first
 
@@ -160,6 +167,8 @@ In [its second real run](https://github.com/Paulos-ui/selfsame/actions/runs/5199
 | Node.js 24 | restart | repeats | differs | 1.4 s |
 
 In [the first run](https://github.com/Paulos-ui/selfsame/actions/runs/51994342149) one Node.js clone was not renewed, because Node.js did not end when asked to. That is fixed.
+
+**Files that name the machine.** After a start from a point, the repair also writes a new `/etc/machine-id`, and the D-Bus copy of it when that is a file holding the old id. A machine with no id, or an empty or `uninitialized` one, is left alone, as systemd would make it at boot. `"machine_id": false` in the config turns this off. The check compares `/etc/machine-id`, the D-Bus copy and the SSH host keys of both twins by their SHA-256, never their contents, and lists one that is the same in both as shared. SSH host keys are only reported: they belong to whoever deploys the image.
 
 A reload keeps nginx's open connections. **A restart loses what the program held only in memory**, so it happens only when the service's config names the program, and the machine needs `--when-it-ends restart`:
 
@@ -221,7 +230,7 @@ POINT=$(node src/cli.ts capture MACHINE --name before-deploy)
 
 The exit code of a check is 0 for a pass, 1 when a value repeats, and 2 when nothing could be concluded, so it can stop a pipeline. A check that found no random value never passes.
 
-To build the repair image: `docker build -t selfsame-repair repair`. To run one survey image yourself: `bash experiments/survey/run.sh redis`, with `VIRTAX_API` and `VIRTAX_API_KEY` set.
+To build the repair image: `docker build -t selfsame-repair repair`. To run one survey image yourself: `bash experiments/survey/run.sh redis`, with `VIRTAX_API` and `VIRTAX_API_KEY` set (see [.env.example](.env.example)); `ROUNDS=1` checks it once instead of three times.
 
 ## How it is tested
 
@@ -231,8 +240,8 @@ Everything above ran on real virtax, installed as a single-node cluster on a fre
 |---|---|
 | [clone experiment](.github/workflows/clone-experiment.yml) | clones four apps and counts repeated values, with both controls |
 | [detector](.github/workflows/detector.yml) | runs `selfsame check` on apps that must fail and one that must pass |
-| [repair](.github/workflows/repair.yml) | checks each app with and without the repair, and measures the gap with and without a hold |
-| [survey](.github/workflows/survey.yml) | 34 images, one runner each, and one report |
+| [repair](.github/workflows/repair.yml) | checks each app with and without the repair, and a machine that writes its own machine id; measures the gap with and without a hold |
+| [survey](.github/workflows/survey.yml) | 34 images, one runner each, each checked from three captures of its own, and one report |
 
 Locally, without a cluster:
 
@@ -259,10 +268,10 @@ More of the reasoning, with what was tried and dropped, is in [DECISIONS.md](DEC
 The detector cannot see:
 
 - programs that do not listen on a port, unless a `--probe` asks them
-- a random value that stays the same inside each twin, such as a token made once at start. It looks like a setting, so the JSON report lists it as constant
+- a random value that stays the same inside each twin, such as a token made once at start. It looks like a setting, so the JSON report lists it as constant. The files that name the machine are the exception: they are compared on purpose
 - values built by a program from a counter in a way that looks random. They are reported as repeating
 
-The repair renews only programs it knows how to renew: nginx by reload, others by restart. Every result here comes from one single-node cluster on GitHub runners, with virtax 0.1.21.
+The repair renews only programs it knows how to renew: nginx by reload, others by restart, and the machine id. Every result here comes from one single-node cluster on GitHub runners, with virtax 0.1.21. The workflows now install virtax 0.1.27, and the next runs will show whether anything changes.
 
 ## Repository
 
@@ -276,3 +285,7 @@ tests/               tests on virtax's fake cluster
 docs/                the figures in this README, drawn from run data by figures.py
 .github/             virtax installed on a runner, and the four workflows
 ```
+
+## License
+
+[MIT](LICENSE).

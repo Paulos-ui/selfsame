@@ -3,13 +3,23 @@
   "version": "0.1.0",
   "description": "Finds the random values a cloned virtual machine repeats from its source. Built on virtax.",
   "private": true,
+  "license": "MIT",
   "type": "module",
-  "bin": { "selfsame": "src/cli.ts" },
-  "engines": { "node": ">=22.18" },
+  "bin": {
+    "selfsame": "src/cli.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "check": "tsc",
     "test": "node --test \"tests/*.test.ts\""
   },
-  "dependencies": { "virtax": "0.1.21" },
-  "devDependencies": { "@types/node": "^24.0.0", "typescript": "^5.9.0" }
+  "dependencies": {
+    "virtax": "0.1.27"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
 }

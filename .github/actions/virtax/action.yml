@@ -10,7 +10,7 @@ runs:
   steps:
     - shell: bash
       env:
-        VIRTAX_VERSION: 0.1.21
+        VIRTAX_VERSION: 0.1.27
         REPAIR_IMAGE: ${{ inputs.repair-image }}
         # From SHA256SUMS of that release
         INSTALLER_SHA256: dbb0571fd39cd406c2f942604082dab9ca03817319a75e8f544c7a84ae52b7fb

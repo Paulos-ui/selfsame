@@ -15,8 +15,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with: { node-version: 24, cache: npm }
       - run: npm ci --ignore-scripts
       - run: npm run check
@@ -40,9 +40,9 @@ jobs:
           # Not measured before, so either answer is a result.
           - { app: mariadb, want: "" }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with: { persist-credentials: false }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with: { node-version: 24, cache: npm }
       - run: npm ci --ignore-scripts
       - uses: ./.github/actions/virtax
@@ -56,7 +56,7 @@ jobs:
       - name: What virtax logged
         if: failure()
         run: sudo journalctl --no-pager -u 'virtax*' -n 120
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: check-${{ matrix.app }}
