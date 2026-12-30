@@ -2,6 +2,7 @@
 import { writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { connect, id } from "virtax";
+import { advise, printAdvice } from "./advice.ts";
 import { capture } from "./capture.ts";
 import { check, type Probe, type Verdict } from "./check.ts";
 import { print } from "./print.ts";
@@ -19,6 +20,9 @@ to the network and are removed afterwards.
   --path PATH           what HTTP servers are asked for, / unless given, such as /login
   --draws N             how often each value is asked for, 5 unless given, 2 to 100
   --json FILE           also write the whole report to FILE
+
+When a value repeats, it also prints how to start the machine so that the guest service
+repairs every clone.
 
 Exit code: 0 pass, 1 a value repeats, 2 nothing could be concluded or the check failed.
 
@@ -78,8 +82,9 @@ async function main(): Promise<number> {
       return 0;
     }
     const report = await check(client, id.machine(machine), { draws, probes, ...(values.path ? { path: values.path } : {}), signal: stop.signal, say: (line) => console.error(line) });
-    if (values.json) await writeFile(values.json, `${JSON.stringify(report, null, 2)}\n`);
-    console.log(print(report));
+    const advice = advise(report);
+    if (values.json) await writeFile(values.json, `${JSON.stringify({ ...report, ...(advice ? { advice } : {}) }, null, 2)}\n`);
+    console.log(print(report) + printAdvice(advice));
     return exits[report.verdict];
   } finally {
     await client.close();
