@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [src/**, tests/**, experiments/detect/**, experiments/apps/**, package*.json, tsconfig.json, .github/actions/**, .github/workflows/detector.yml]
+    paths: [src/**, tests/**, experiments/detect/**, experiments/apps/**, package*.json, tsconfig.json, action.yml, .github/actions/**, .github/workflows/detector.yml]
 permissions:
   contents: read
 concurrency:
@@ -62,3 +62,37 @@ jobs:
           name: check-${{ matrix.app }}
           path: experiments/detect/results
           if-no-files-found: ignore
+
+  # The action as someone else would use it, on a machine that must fail and one that must pass.
+  action:
+    name: action on ${{ matrix.app }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: redis, want: fail }
+          - { app: python-safe, want: pass }
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - uses: ./.github/actions/virtax
+      - name: Start ${{ matrix.app }}
+        id: app
+        run: |
+          cd experiments/detect
+          . ../apps/setup.sh
+          setup ${{ matrix.app }}
+          start ${{ matrix.app }} action-${{ matrix.app }}
+          echo "machine=$MACHINE" >> "$GITHUB_OUTPUT"
+      - id: selfsame
+        uses: ./
+        with:
+          machine: ${{ steps.app.outputs.machine }}
+          fail-on-repeat: false
+      - name: The verdict is ${{ matrix.want }}
+        run: test "${{ steps.selfsame.outputs.verdict }}" = "${{ matrix.want }}"
+

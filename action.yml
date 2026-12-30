@@ -1,0 +1,58 @@
+name: selfsame check
+description: Fails a job when two clones of a running virtax machine give the same random values.
+branding: { icon: copy, color: orange }
+inputs:
+  machine:
+    description: The running machine to check, by id or name.
+    required: true
+  path:
+    description: What HTTP servers are asked for, such as /login.
+    default: /
+  probes:
+    description: Commands of your own, one NAME=COMMAND a line, run in both clones.
+    default: ""
+  draws:
+    description: How often each value is asked for, 2 to 100.
+    default: "5"
+  report:
+    description: Where to write the JSON report.
+    default: selfsame-report.json
+  fail-on-repeat:
+    description: Fail the step when a value repeats. With false, the outcome is only reported.
+    default: "true"
+outputs:
+  verdict:
+    description: pass, fail, inconclusive or invalid.
+    value: ${{ steps.check.outputs.verdict }}
+  report:
+    description: The path of the JSON report.
+    value: ${{ inputs.report }}
+runs:
+  using: composite
+  steps:
+    - name: Install Selfsame
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npm ci --ignore-scripts --omit=dev --no-audit --no-fund
+    - name: Check ${{ inputs.machine }}
+      id: check
+      shell: bash
+      env:
+        MACHINE: ${{ inputs.machine }}
+        CHECK_PATH: ${{ inputs.path }}
+        PROBES: ${{ inputs.probes }}
+        DRAWS: ${{ inputs.draws }}
+        REPORT: ${{ inputs.report }}
+        FAIL: ${{ inputs.fail-on-repeat }}
+        CLI: ${{ github.action_path }}/src/cli.ts
+      run: |
+        args=(check "$MACHINE" --path "$CHECK_PATH" --draws "$DRAWS" --json "$REPORT")
+        while IFS= read -r probe; do [ -z "$probe" ] || args+=(--probe "$probe"); done <<< "$PROBES"
+        code=0
+        node "$CLI" "${args[@]}" | tee selfsame-output.txt || code=$?
+        verdict=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).verdict)' "$REPORT" 2>/dev/null || echo invalid)
+        echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+        { echo '### selfsame check'; echo '```'; cat selfsame-output.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        rm -f selfsame-output.txt
+        if [ "$code" = 1 ] && [ "$FAIL" != true ]; then exit 0; fi
+        exit "$code"

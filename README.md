@@ -38,6 +38,7 @@ All code here was written during the hackathon.
 - [The repair](#the-repair)
 - [Holding the programs for a capture](#holding-the-programs-for-a-capture)
 - [Using it](#using-it)
+- [Check it yourself](#check-it-yourself)
 - [How it is tested](#how-it-is-tested)
 - [Design decisions](#design-decisions)
 - [Limits](#limits)
@@ -46,6 +47,8 @@ All code here was written during the hackathon.
 ## What virtax renews, and what is left
 
 A start from a point is virtax's own feature, and [its docs](https://docs.virtax.dev/concepts/points) say what a copy keeps. virtax gives each copy fresh kernel randomness (since 0.1.27 even the first random number after the start) and tells guest services that asked about the start. It leaves the rest to the programs: random state they already drew, and files such as `/etc/machine-id` that a system writes once and every copy of the point then shares.
+
+virtax's own guide to [forking a running machine](https://docs.virtax.dev/build/fork) now warns about both under "Watch out for": a program must make again what has to differ, or be started again after the fork. That warning was added after [boxd-sh/virtax#3066](https://github.com/boxd-sh/virtax/issues/3066) reported the same Node.js repeat that Selfsame found, and the maintainers agreed it is the programs' job, not virtax's. [boxd-sh/virtax#2980](https://github.com/boxd-sh/virtax/issues/2980) was the kernel's own first number, fixed in 0.1.27. What the guide cannot say is which of your programs this applies to.
 
 That second half is what Selfsame is for. It measures, over the network, what each program inside actually hands out, repairs it with the hook virtax provides, and holds the programs during a capture so that no copy answers before it is repaired. It also compares the files that name a machine, and writes each copy a machine id of its own.
 
@@ -230,7 +233,45 @@ POINT=$(node src/cli.ts capture MACHINE --name before-deploy)
 
 The exit code of a check is 0 for a pass, 1 when a value repeats, and 2 when nothing could be concluded, so it can stop a pipeline. A check that found no random value never passes.
 
+A check that fails ends with what to do about it, for the programs it caught, and the JSON report holds the same under `advice`:
+
+```
+To repair every clone, start the machine with the Selfsame guest service:
+  vx machine create ... --service selfsame --when-it-ends restart --config 'selfsame={"programs":[{"program":"nginx","how":"reload"},{"program":"redis-server","how":"restart"}]}'
+A restart loses what those programs held only in memory. Add "hold" to the config and use selfsame capture, so that no clone answers before it is repaired.
+```
+
+In GitHub Actions, on a runner that can reach your cluster, with Node.js 22.18 or later set up and `VIRTAX_API` and `VIRTAX_API_KEY` in the job's environment:
+
+```yaml
+- id: selfsame
+  uses: Paulos-ui/selfsame@main
+  with:
+    machine: my-app
+    path: /login
+- run: echo "${{ steps.selfsame.outputs.verdict }}"
+```
+
+The step fails when a value repeats, unless `fail-on-repeat: false`, and writes the output to the job summary. Its inputs are in [action.yml](action.yml). The [detector workflow](.github/workflows/detector.yml) runs it on real virtax, on a machine that must fail and one that must pass.
+
 To build the repair image: `docker build -t selfsame-repair repair`. To run one survey image yourself: `bash experiments/survey/run.sh redis`, with `VIRTAX_API` and `VIRTAX_API_KEY` set (see [.env.example](.env.example)); `ROUNDS=1` checks it once instead of three times.
+
+## Check it yourself
+
+Three ways in, from five minutes to half an hour:
+
+1. **Read the runs.** Every number in this README links to the GitHub Actions run it came from. Each run has the full log, and the survey and repair runs keep their JSON reports as artifacts.
+2. **Run the tests, no cluster needed.** `npm ci --ignore-scripts && npm test` runs the whole check against virtax's fake cluster, with real servers on your computer standing in for the programs.
+3. **Run it on virtax.** Fork this repository and run the detector workflow from its Actions tab: each job installs virtax on a fresh runner, starts an app and checks it. Or, with a cluster of your own, `bash experiments/detect/run.sh redis 1` starts Redis and expects the check to fail.
+
+| Claim | Where to check it |
+|---|---|
+| A clone repeats what its programs drew, and the kernel and a separate boot do not | [clone experiment, 26 Dec](https://github.com/Paulos-ui/selfsame/actions/runs/51874488797) and [again](https://github.com/Paulos-ui/selfsame/actions/runs/51939594223) |
+| The detector fails apps that repeat and passes one that does not | [detector run](https://github.com/Paulos-ui/selfsame/actions/runs/51943134843) |
+| 15 of the 30 images that started repeat | [survey run](https://github.com/Paulos-ui/selfsame/actions/runs/52595039936), one job per image |
+| With the repair, no app repeats | [repair run](https://github.com/Paulos-ui/selfsame/actions/runs/51998302171) |
+| Held for the capture, no clone gave a copied value in 24,837 answers | [repair run with a hold](https://github.com/Paulos-ui/selfsame/actions/runs/52157238680) |
+| A clone of the machine id is repaired, and the action works as others would use it | the runs after commit 5417f44, still waiting for runners when this was written |
 
 ## How it is tested
 
@@ -284,6 +325,7 @@ experiments/survey/  34 images and their report
 tests/               tests on virtax's fake cluster
 docs/                the figures in this README, drawn from run data by figures.py
 .github/             virtax installed on a runner, and the four workflows
+action.yml           selfsame check as a GitHub Action
 ```
 
 ## License

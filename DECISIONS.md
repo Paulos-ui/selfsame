@@ -38,3 +38,7 @@ Neither checks whether other people's programs repeat values. Read from their RE
 - **virtax 0.1.27:** it renews even the first random number of the kernel after a start from a point. The workflows move to it; the results so far stay as they were measured, on 0.1.21.
 - **Three rounds per survey image:** one clone pair per image was one observation. Each image is now checked three times, each from a capture of its own, and the report says in how many rounds it repeated.
 - **Four images that did not start:** their programs ended within seconds, and a stopped machine's log cannot be read. Survey machines now restart their program when it ends, so the log stays readable. The SFTP image needed `/run/sshd`, which a machine's fresh `/run` does not have.
+- **Advice after a failed check:** a check that only says FAIL leaves the reader to work out the repair's config. It now prints the flags for the programs it caught, reload for nginx and restart for the rest, and names what the repair does not renew: SSH host keys and programs behind a probe.
+- **A GitHub Action at the root:** so that a check can stop someone else's pipeline without copying scripts. It is tested in the detector workflow, as `uses: ./`, on a machine that must fail and one that must pass.
+- **virtax's docs now agree:** after boxd-sh/virtax#3066, the fork guide says a program's own generator goes on from the copied state and must be renewed by the program. Selfsame is the part that finds which programs.
+
