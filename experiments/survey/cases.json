@@ -216,8 +216,9 @@
   "kind": "ssh",
   "port": 22,
   "command": [
-   "/entrypoint",
-   "selfsame:selfsame:::upload"
+   "sh",
+   "-c",
+   "mkdir -p /run/sshd && exec /entrypoint selfsame:selfsame:::upload"
   ]
  },
  {
