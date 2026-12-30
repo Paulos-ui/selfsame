@@ -46,7 +46,8 @@ jobs:
         if: always()
         run: |
           cd experiments/survey/results 2>/dev/null || exit 0
-          { echo '```'; cat ${{ matrix.name }}.status.json ${{ matrix.name }}.txt 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # An image that did not start leaves no report, which is a result, not a failure.
+          { echo '```'; cat ${{ matrix.name }}.status.json ${{ matrix.name }}.txt 2>/dev/null || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: What virtax logged
         if: failure()
         run: sudo journalctl --no-pager -u 'virtax*' -n 120

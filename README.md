@@ -6,7 +6,7 @@ Built for the [virtax holiday hackathon](https://virtax.dev/hackathon/), 21 Dece
 
 ## Status
 
-The problem is real, and a first detector exists. On real virtax it catches [Redis, nginx, Node.js and Python](https://github.com/Paulos-ui/selfsame/actions/runs/51943134843) and passes a Python server that only uses safe sources. MariaDB 11.8 passed too: its login salt differs in each clone. A first [repair](repair) works on nginx, Redis, Python and Node.js.
+The problem is real and common: [a survey](#the-survey) of 34 widely used images found 15 of 30 that repeat random values in a clone. A detector finds them, a [repair](repair) renews them, and holding the programs for a capture closes the time in which a clone answers before its repair. On real virtax it catches [Redis, nginx, Node.js and Python](https://github.com/Paulos-ui/selfsame/actions/runs/51943134843) and passes a Python server that only uses safe sources. MariaDB 11.8 passed too: its login salt differs in each clone.
 
 In [the run of 26 December 2026](https://github.com/Paulos-ui/selfsame/actions/runs/51874488797) on virtax 0.1.21, source and clone were each asked for five new values after the clone was made:
 
@@ -107,7 +107,46 @@ It cannot see:
 
 [A survey](experiments/survey) runs the detector on 34 widely used images on real virtax, one image per GitHub runner: databases and caches, web servers and proxies, SSH servers, applications, and language runtimes. It asks each what any client could ask: a TLS handshake, the page that hands out a session, a Redis password, a database login salt. For PostgreSQL, ClickHouse and Vault it also runs one query inside each clone. Each language runtime serves a few lines that print what its usual random functions give.
 
-**No results yet.** The table will go here after the first run, with a link to it.
+**In [the first run](https://github.com/Paulos-ui/selfsame/actions/runs/52595039936), on 29 December 2026, 15 of the 30 images that started repeat random values in a clone.** 13 showed no repeat, 2 gave nothing random to compare, and 4 did not start with my setup.
+
+| Image | Kind | Result | What repeats in the clone |
+|---|---|---|---|
+| `redis:8` | database | **repeats** | `ACL GENPASS` passwords |
+| `valkey/valkey:8` | database | **repeats** | `ACL GENPASS` passwords |
+| `eqalpha/keydb:latest` | database | **repeats** | `ACL GENPASS` passwords |
+| `mysql:8.4` | database | **repeats** | the login salt |
+| `mariadb:11.8` | database | no repeat seen | |
+| `postgres:17` | database | no repeat seen | |
+| `clickhouse/clickhouse-server:25.8` | database | no repeat seen | |
+| `couchdb:3` | database | nothing to compare | |
+| `nginx:1.29` | web server | **repeats** | the TLS server random |
+| `haproxy:3.2` | web server | **repeats** | the TLS server random |
+| `httpd:2.4` | web server | no repeat seen | |
+| `caddy:2` | web server | no repeat seen | |
+| `traefik:v3` | web server | no repeat seen | |
+| `envoyproxy/envoy:v1.34-latest` | web server | no repeat seen | |
+| `kong:3.9` | web server | did not start | |
+| `linuxserver/openssh-server` | SSH | no repeat seen | |
+| `atmoz/sftp:debian` | SSH | did not start | |
+| `gitea/gitea:1` | app | **repeats** | the script nonce of the sign-in page |
+| `quay.io/jupyter/base-notebook:python-3.12` | app | **repeats** | a value on the sign-in page |
+| `phpmyadmin:5` | app | no repeat seen | |
+| `adminer:5` | app | no repeat seen | |
+| `redmine:6` | app | no repeat seen | |
+| `hashicorp/vault:1.20` | app | no repeat seen | |
+| `jenkins/jenkins:lts-jdk21` | app | nothing to compare | |
+| `quay.io/keycloak/keycloak:26.3` | app | did not start | |
+| `syncthing/syncthing:2` | app | did not start | |
+| `node:24-slim` | runtime | **repeats** | `crypto.randomUUID`, `crypto.randomBytes`, `Math.random` |
+| `oven/bun:1` | runtime | **repeats** | `crypto.randomUUID`, `crypto.getRandomValues`, `Math.random` |
+| `denoland/deno:2.9.10` | runtime | **repeats** | `crypto.randomUUID`, `crypto.getRandomValues`, `Math.random` |
+| `python:3.13-slim` | runtime | **repeats** | `random.getrandbits` |
+| `ruby:3.4-slim` | runtime | **repeats** | `rand` |
+| `golang:1.25` | runtime | **repeats** | `math/rand/v2` |
+| `eclipse-temurin:21-jdk` | runtime | **repeats** | `java.util.Random`, `ThreadLocalRandom` |
+| `php:8.4-cli` | runtime | no repeat seen | |
+
+Each image ran once, in one clone pair, so this is one observation per image. The nginx and HAProxy result is the TLS handshake itself: two clones send the same server random to their clients. Caddy, Traefik and Envoy, which use other TLS libraries, did not. In the language runtimes, the functions meant for security in Python, Ruby and Java gave different values, and so did both of PHP's, while the JavaScript runtimes repeated even `crypto.randomUUID`. I have not yet looked into what the Jupyter value is.
 
 What it can and cannot say:
 
