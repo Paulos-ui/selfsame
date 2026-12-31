@@ -21,7 +21,7 @@ I wanted to know how real this is, so I measured it on virtax first and built th
 - **`selfsame check`** proves it for one machine. It clones the machine into two isolated twins, asks both the same questions over the network, and reports every value that should be new each time but comes back the same in both.
 - **A guest service** fixes it inside the machine. virtax calls it when a clone starts, and it reloads or restarts the programs that hold copied state.
 - **`selfsame capture`** closes the last gap. It stops those programs just before the capture, so no clone ever answers with its source's values, and lets the source go once the point is kept.
-- **A survey** ran the check on 34 widely used images on real virtax. **15 of the 30 that started repeat random values in a clone.**
+- **A survey** ran the check on 34 widely used images on real virtax 0.1.27, three rounds each. **17 of the 31 that started repeat random values, or files that name the machine, in a clone.**
 
 All code here was written during the hackathon.
 
@@ -86,59 +86,60 @@ The virtax parts it uses:
 
 ## What it found: 34 images
 
-![Survey: 15 of 30 widely used images repeat random values in a clone](docs/survey.svg)
+![Survey: 17 of 31 widely used images repeat random values or machine identity in a clone](docs/survey.svg)
 
-[The survey](experiments/survey) runs the detector on 34 widely used images on real virtax, [one GitHub runner per image](https://github.com/Paulos-ui/selfsame/actions/runs/52595039936): databases and caches, web servers and proxies, SSH servers, applications and language runtimes. It asks each what any client could ask: a TLS handshake, the page that hands out a session, a Redis password, a database login salt. For PostgreSQL, ClickHouse and Vault it also runs one query inside each clone. Each language runtime serves a few lines that print what its usual random functions give.
+[The survey](experiments/survey) runs the detector on 34 widely used images on real virtax, [one GitHub runner per image](https://github.com/Paulos-ui/selfsame/actions/runs/52885546673): databases and caches, web servers and proxies, SSH servers, applications and language runtimes. It asks each what any client could ask: a TLS handshake, the page that hands out a session, a Redis password, a database login salt. For PostgreSQL, ClickHouse and Vault it also runs one query inside each clone. Each language runtime serves a few lines that print what its usual random functions give.
 
 What stands out:
 
 - **TLS depends on the library.** nginx and HAProxy, both on OpenSSL, send the same server random from both clones. Caddy and Traefik (Go) and Envoy (BoringSSL) did not.
-- **Databases split.** Redis, Valkey and KeyDB repeat `ACL GENPASS` passwords, and MySQL repeats the salt it uses for logins. MariaDB, PostgreSQL and ClickHouse did not.
-- **The JavaScript runtimes repeat even their secure functions.** Node.js, Bun and Deno repeat `crypto.randomUUID`. Python, Ruby and Java repeat only their ordinary random functions, and PHP repeated neither.
+- **Databases split.** Redis, Valkey and KeyDB repeat `ACL GENPASS` passwords, and MySQL repeats the salt it uses for logins. MariaDB did not. PostgreSQL gave different values, but its clones share one `/etc/machine-id`. ClickHouse repeated a query id in one round of three.
+- **Files made once are shared.** Both SSH images give every clone the same host keys, so a client cannot tell the clones apart, and the SFTP image and PostgreSQL share `/etc/machine-id`. The repair renews the machine id; host keys are left to whoever deploys the image.
+- **The JavaScript runtimes repeat even their secure functions.** Node.js, Bun and Deno repeat `crypto.randomUUID`. Python, Go and Java repeat only their ordinary random functions, and PHP repeated neither. Go repeated in two rounds of three.
 
 <details>
 <summary>All 34 images</summary>
 
-| Image | Kind | Result | What repeats in the clone |
+| Image | Kind | Result, in rounds | What repeats in the clone |
 |---|---|---|---|
-| `redis:8` | database | **repeats** | `ACL GENPASS` passwords |
-| `valkey/valkey:8` | database | **repeats** | `ACL GENPASS` passwords |
-| `eqalpha/keydb:latest` | database | **repeats** | `ACL GENPASS` passwords |
-| `mysql:8.4` | database | **repeats** | the login salt |
+| `redis:8` | database | **repeats**, 3 of 3 | `ACL GENPASS` passwords |
+| `valkey/valkey:8` | database | **repeats**, 3 of 3 | `ACL GENPASS` passwords |
+| `eqalpha/keydb:latest` | database | **repeats**, 3 of 3 | `ACL GENPASS` passwords |
+| `mysql:8.4` | database | **repeats**, 3 of 3 | the login salt |
 | `mariadb:11.8` | database | no repeat seen | |
-| `postgres:17` | database | no repeat seen | |
-| `clickhouse/clickhouse-server:25.8` | database | no repeat seen | |
+| `postgres:17` | database | **repeats**, 3 of 3 | `/etc/machine-id` |
+| `clickhouse/clickhouse-server:25.8` | database | **repeats**, 1 of 3 | the `X-ClickHouse-Query-Id` header |
 | `couchdb:3` | database | nothing to compare | |
-| `nginx:1.29` | web server | **repeats** | the TLS server random |
-| `haproxy:3.2` | web server | **repeats** | the TLS server random |
+| `nginx:1.29` | web server | **repeats**, 3 of 3 | the TLS server random |
+| `haproxy:3.2` | web server | **repeats**, 3 of 3 | the TLS server random |
 | `httpd:2.4` | web server | no repeat seen | |
 | `caddy:2` | web server | no repeat seen | |
 | `traefik:v3` | web server | no repeat seen | |
 | `envoyproxy/envoy:v1.34-latest` | web server | no repeat seen | |
 | `kong:3.9` | web server | did not start | |
-| `linuxserver/openssh-server` | SSH | no repeat seen | |
-| `atmoz/sftp:debian` | SSH | did not start | |
-| `gitea/gitea:1` | app | **repeats** | the script nonce of the sign-in page |
-| `quay.io/jupyter/base-notebook:python-3.12` | app | **repeats** | a value on the sign-in page |
+| `linuxserver/openssh-server` | SSH | **repeats**, 3 of 3 | the SSH host keys |
+| `atmoz/sftp:debian` | SSH | **repeats**, 3 of 3 | `/etc/machine-id` and the SSH host keys |
+| `gitea/gitea:1` | app | **repeats**, 3 of 3 | the script nonce of the sign-in page |
+| `quay.io/jupyter/base-notebook:python-3.12` | app | no repeat seen | |
 | `phpmyadmin:5` | app | no repeat seen | |
 | `adminer:5` | app | no repeat seen | |
 | `redmine:6` | app | no repeat seen | |
 | `hashicorp/vault:1.20` | app | no repeat seen | |
-| `jenkins/jenkins:lts-jdk21` | app | nothing to compare | |
+| `jenkins/jenkins:lts-jdk21` | app | no repeat seen | |
 | `quay.io/keycloak/keycloak:26.3` | app | did not start | |
 | `syncthing/syncthing:2` | app | did not start | |
-| `node:24-slim` | runtime | **repeats** | `crypto.randomUUID`, `crypto.randomBytes`, `Math.random` |
-| `oven/bun:1` | runtime | **repeats** | `crypto.randomUUID`, `crypto.getRandomValues`, `Math.random` |
-| `denoland/deno:2.9.10` | runtime | **repeats** | `crypto.randomUUID`, `crypto.getRandomValues`, `Math.random` |
-| `python:3.13-slim` | runtime | **repeats** | `random.getrandbits` |
-| `ruby:3.4-slim` | runtime | **repeats** | `rand` |
-| `golang:1.25` | runtime | **repeats** | `math/rand/v2` |
-| `eclipse-temurin:21-jdk` | runtime | **repeats** | `java.util.Random`, `ThreadLocalRandom` |
+| `node:24-slim` | runtime | **repeats**, 3 of 3 | `crypto.randomUUID`, `crypto.randomBytes`, `Math.random` |
+| `oven/bun:1` | runtime | **repeats**, 3 of 3 | `crypto.randomUUID`, `crypto.getRandomValues`, `Math.random` |
+| `denoland/deno:2.9.10` | runtime | **repeats**, 3 of 3 | `crypto.randomUUID`, `crypto.getRandomValues`, `Math.random` |
+| `python:3.13-slim` | runtime | **repeats**, 3 of 3 | `random.getrandbits` |
+| `ruby:3.4-slim` | runtime | nothing to compare | |
+| `golang:1.25` | runtime | **repeats**, 2 of 3 | `math/rand` and `math/rand/v2` |
+| `eclipse-temurin:21-jdk` | runtime | **repeats**, 3 of 3 | `java.util.Random`, `ThreadLocalRandom` |
 | `php:8.4-cli` | runtime | no repeat seen | |
 
 </details>
 
-Each image ran once, in one clone pair, on 29 December 2026, so this is one observation per image. "Repeats" means that two clones of one running machine gave the same random value: the cause is the clone, not a fault of that software in normal use. "No repeat seen" covers only what was asked, and other parts of the same program may still repeat. The setups are mine and kept small, and are all in [the list](experiments/survey/cases.json). An image that did not start with my setup is reported as such, not left out. The Jupyter value turned out to be a false alarm: its sign-in page links several files, each named with a fixed hash, and the detector took them for one value that changes. It now counts a value as fresh only when one request gave it, and the next survey will show Jupyter without it.
+Each image was checked in three rounds, each a new capture and clone pair, on virtax 0.1.27 on 31 December 2026 ([the run](https://github.com/Paulos-ui/selfsame/actions/runs/52885546673)). An image repeats when any round saw a repeat, and the table says in how many. "Repeats" means that two clones of one running machine gave the same random value: the cause is the clone, not a fault of that software in normal use. "No repeat seen" covers only what was asked, and other parts of the same program may still repeat. The setups are mine and kept small, and are all in [the list](experiments/survey/cases.json). An image that did not start with my setup is reported as such, not left out. Jupyter repeated in the first survey, on 0.1.21, and that was a false alarm: its sign-in page links several files, each named with a fixed hash, and the detector took them for one value that changes. It now counts a value as fresh only when one request gave it, and Jupyter shows no repeat. Ruby repeated `rand` in the first survey; in this one the check found no listening program in its clones, in all three rounds, and I have not found out why, so it is reported as nothing to compare.
 
 ## Proving the problem first
 
@@ -268,11 +269,11 @@ Three ways in, from five minutes to half an hour:
 |---|---|
 | A clone repeats what its programs drew, and the kernel and a separate boot do not | [clone experiment, 26 Dec](https://github.com/Paulos-ui/selfsame/actions/runs/51874488797) and [again](https://github.com/Paulos-ui/selfsame/actions/runs/51939594223) |
 | The detector fails apps that repeat and passes one that does not | [detector run](https://github.com/Paulos-ui/selfsame/actions/runs/51943134843) |
-| 15 of the 30 images that started repeat | [survey run](https://github.com/Paulos-ui/selfsame/actions/runs/52595039936), one job per image |
+| 17 of the 31 images that started repeat, on virtax 0.1.27 | [survey run, 31 Dec](https://github.com/Paulos-ui/selfsame/actions/runs/52885546673), one job per image, three rounds each. The first survey, on 0.1.21: [run 52595039936](https://github.com/Paulos-ui/selfsame/actions/runs/52595039936) |
 | With the repair, no app repeats | [repair run](https://github.com/Paulos-ui/selfsame/actions/runs/51998302171) |
 | Held for the capture, no clone gave a copied value in 24,837 answers | [repair run with a hold](https://github.com/Paulos-ui/selfsame/actions/runs/52157238680) |
 | On virtax 0.1.27, the same apps still repeat, each failure ends with its repair, and the GitHub Action fails Redis and passes the safe app | [detector run, 31 Dec](https://github.com/Paulos-ui/selfsame/actions/runs/52885546668) |
-| A clone of the machine id is repaired | the repair runs after commit 9222f3e |
+| On virtax 0.1.27, a clone shares `/etc/machine-id` with its source, and with the repair each clone gets its own, rewritten in 2 ms; nginx and Redis pass after their repair, and held clones gave no copied value | [repair run, 31 Dec](https://github.com/Paulos-ui/selfsame/actions/runs/52887393014) |
 
 ## How it is tested
 
@@ -313,7 +314,7 @@ The detector cannot see:
 - a random value that stays the same inside each twin, such as a token made once at start. It looks like a setting, so the JSON report lists it as constant. The files that name the machine are the exception: they are compared on purpose
 - values built by a program from a counter in a way that looks random. They are reported as repeating
 
-The repair renews only programs it knows how to renew: nginx by reload, others by restart, and the machine id. Every result here comes from one single-node cluster on GitHub runners, with virtax 0.1.21. The workflows now install virtax 0.1.27, and the next runs will show whether anything changes.
+The repair renews only programs it knows how to renew: nginx by reload, others by restart, and the machine id. Every result here comes from one single-node cluster on GitHub runners. The survey, detector and clone runs of 31 December are on virtax 0.1.27, and they show the same repeats as 0.1.21; the earlier runs linked here are on 0.1.21.
 
 ## Repository
 

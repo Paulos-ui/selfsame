@@ -42,3 +42,4 @@ Neither checks whether other people's programs repeat values. Read from their RE
 - **A GitHub Action at the root:** so that a check can stop someone else's pipeline without copying scripts. It is tested in the detector workflow, as `uses: ./`, on a machine that must fail and one that must pass.
 - **virtax's docs now agree:** after boxd-sh/virtax#3066, the fork guide says a program's own generator goes on from the copied state and must be renewed by the program. Selfsame is the part that finds which programs.
 
+- **Survey on 0.1.27, three rounds:** 17 of the 31 images that started repeat. The machine identity check added PostgreSQL and both SSH images, and Jupyter dropped out as expected. Ruby gave nothing to compare: its clones showed no listening program in any round, which I have not explained, so it is reported as it is and not as a repeat.

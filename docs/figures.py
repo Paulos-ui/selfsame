@@ -69,17 +69,17 @@ def how_it_works():
 
 
 SURVEY = [
-    ("database", [("redis:8", "r"), ("valkey:8", "r"), ("keydb", "r"), ("mysql:8.4", "r"), ("mariadb:11.8", "n"), ("postgres:17", "n"), ("clickhouse:25.8", "n"), ("couchdb:3", "e")]),
+    ("database", [("redis:8", "r"), ("valkey:8", "r"), ("keydb", "r"), ("mysql:8.4", "r"), ("mariadb:11.8", "n"), ("postgres:17", "r"), ("clickhouse:25.8", "r"), ("couchdb:3", "e")]),
     ("web server", [("nginx:1.29", "r"), ("haproxy:3.2", "r"), ("httpd:2.4", "n"), ("caddy:2", "n"), ("traefik:v3", "n"), ("envoy:v1.34", "n"), ("kong:3.9", "x")]),
-    ("SSH", [("openssh (Alpine)", "n"), ("sftp (Debian)", "x")]),
-    ("app", [("gitea:1", "r"), ("jupyter", "r"), ("phpmyadmin:5", "n"), ("adminer:5", "n"), ("redmine:6", "n"), ("vault:1.20", "n"), ("jenkins lts", "e"), ("keycloak:26.3", "x"), ("syncthing:2", "x")]),
-    ("runtime", [("node:24", "r"), ("bun:1", "r"), ("deno:2.9", "r"), ("python:3.13", "r"), ("ruby:3.4", "r"), ("golang:1.25", "r"), ("temurin:21", "r"), ("php:8.4", "n")]),
+    ("SSH", [("openssh (Alpine)", "r"), ("sftp (Debian)", "r")]),
+    ("app", [("gitea:1", "r"), ("jupyter", "n"), ("phpmyadmin:5", "n"), ("adminer:5", "n"), ("redmine:6", "n"), ("vault:1.20", "n"), ("jenkins lts", "n"), ("keycloak:26.3", "x"), ("syncthing:2", "x")]),
+    ("runtime", [("node:24", "r"), ("bun:1", "r"), ("deno:2.9", "r"), ("python:3.13", "r"), ("ruby:3.4", "e"), ("golang:1.25", "r"), ("temurin:21", "r"), ("php:8.4", "n")]),
 ]
 
 
 def survey():
-    b = [text(40, 52, "15 of 30 widely used images repeat random values in a clone", 24, INK, 700),
-         text(40, 78, "34 images on real virtax 0.1.21, one GitHub runner each, run 52595039936 on 29 December 2026", 15, MUTED)]
+    b = [text(40, 52, "17 of 31 widely used images repeat random values or machine identity in a clone", 24, INK, 700),
+         text(40, 78, "34 images on real virtax 0.1.27, three rounds each on its own GitHub runner, run 52885546673 on 31 December 2026", 15, MUTED)]
     legend = [("r", "repeats"), ("n", "no repeat seen"), ("e", "nothing random to compare"), ("x", "did not start with my setup")]
     x = 40
     for key, label in legend:
@@ -92,7 +92,7 @@ def survey():
         b.append(text(cx, top, kind.upper(), 13, CORAL, 700, extra='letter-spacing="2"'))
         for i, (name, key) in enumerate(items):
             b.append(tile(cx, top + 14 + i * 44, col_w - 16, 36, name, key))
-    return svg(40 * 2 + col_w * 5 - 16, top + 14 + 9 * 44 + 30, b, "Survey: 15 of 30 widely used images repeat random values in a clone")
+    return svg(40 * 2 + col_w * 5 - 16, top + 14 + 9 * 44 + 30, b, "Survey: 17 of 31 widely used images repeat random values or machine identity in a clone")
 
 
 def tile(x, y, w, h, name, key):
