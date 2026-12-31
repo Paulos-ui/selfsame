@@ -271,7 +271,8 @@ Three ways in, from five minutes to half an hour:
 | 15 of the 30 images that started repeat | [survey run](https://github.com/Paulos-ui/selfsame/actions/runs/52595039936), one job per image |
 | With the repair, no app repeats | [repair run](https://github.com/Paulos-ui/selfsame/actions/runs/51998302171) |
 | Held for the capture, no clone gave a copied value in 24,837 answers | [repair run with a hold](https://github.com/Paulos-ui/selfsame/actions/runs/52157238680) |
-| A clone of the machine id is repaired, and the action works as others would use it | the runs after commit 5417f44, still waiting for runners when this was written |
+| On virtax 0.1.27, the same apps still repeat, each failure ends with its repair, and the GitHub Action fails Redis and passes the safe app | [detector run, 31 Dec](https://github.com/Paulos-ui/selfsame/actions/runs/52885546668) |
+| A clone of the machine id is repaired | the repair runs after commit 9222f3e |
 
 ## How it is tested
 
