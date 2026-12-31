@@ -13,7 +13,7 @@ runs:
         VIRTAX_VERSION: 0.1.27
         REPAIR_IMAGE: ${{ inputs.repair-image }}
         # From SHA256SUMS of that release
-        INSTALLER_SHA256: dbb0571fd39cd406c2f942604082dab9ca03817319a75e8f544c7a84ae52b7fb
+        INSTALLER_SHA256: 8effa1890d49fe3a1490805761eccfdb0b20040fc9b2c67538a7976b8d211bdd
       run: |
         sudo systemctl start ssh
         install -d -m 700 ~/.ssh
