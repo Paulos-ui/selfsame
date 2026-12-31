@@ -162,7 +162,7 @@ func u32(n int) []byte { return binary.BigEndian.AppendUint32(nil, uint32(n)) }
 
 func join(parts ...[]byte) []byte { return bytes.Join(parts, nil) }
 
-func str[T string | []byte](s T) []byte { return append(u32(len(s)), s...) }
+func str[T ~string | ~[]byte](s T) []byte { return append(u32(len(s)), s...) }
 
 // mpint is SSH's signed big-endian integer: a leading zero where the top bit is set, nothing at all for zero.
 func mpint(n *big.Int) []byte {
