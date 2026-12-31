@@ -21,6 +21,7 @@ I wanted to know how real this is, so I measured it on virtax first and built th
 - **`selfsame check`** proves it for one machine. It clones the machine into two isolated twins, asks both the same questions over the network, and reports every value that should be new each time but comes back the same in both.
 - **A guest service** fixes it inside the machine. virtax calls it when a clone starts, and it reloads or restarts the programs that hold copied state.
 - **`selfsame capture`** closes the last gap. It stops those programs just before the capture, so no clone ever answers with its source's values, and lets the source go once the point is kept.
+- **It renews what names the machine too:** a new `/etc/machine-id` and new SSH host keys in every clone.
 - **A survey** ran the check on 34 widely used images on real virtax 0.1.27, three rounds each. **17 of the 31 that started repeat random values, or files that name the machine, in a clone.**
 
 All code here was written during the hackathon.
@@ -170,12 +171,14 @@ In [its second real run](https://github.com/Paulos-ui/selfsame/actions/runs/5199
 | Python 3.13 | restart | repeats | differs | 1.5 s |
 | Redis 8 | restart | repeats | differs | 1.5 s |
 | Node.js 24 | restart | repeats | differs | 1.4 s |
+| Node.js 24, its own generator | restart | repeats | differs | 1.4 s |
+| OpenSSH, host keys and machine id | rewrite, then HUP | shared | differs | 3.4 s |
 
-In [the first run](https://github.com/Paulos-ui/selfsame/actions/runs/51994342149) one Node.js clone was not renewed, because Node.js did not end when asked to. That is fixed.
+The last two rows are from [a later run on virtax 0.1.27](https://github.com/Paulos-ui/selfsame/actions/runs/53015807279). In [the first run](https://github.com/Paulos-ui/selfsame/actions/runs/51994342149) one Node.js clone was not renewed, because Node.js did not end when asked to. That is fixed.
 
 **Files that name the machine.** After a start from a point, the repair also writes a new `/etc/machine-id`, and the D-Bus copy of it when that is a file holding the old id. A machine with no id, or an empty or `uninitialized` one, is left alone, as systemd would make it at boot. `"machine_id": false` in the config turns this off. The check compares `/etc/machine-id`, the D-Bus copy and the SSH host keys of both twins by their SHA-256, never their contents, and lists one that is the same in both as shared.
 
-**SSH host keys.** A clone also keeps its point's host keys, so whoever gets one clone's key can pass for all of them. The repair makes each key in `/etc/ssh` anew, of the same kind and size, with the same comment, owner and rights, in OpenSSH's own format, and sends sshd a HUP, which makes it read them again in the same process while open sessions go on. It waits until sshd listens again. A key with a certificate beside it is kept, as a new key would not match the certificate, and so is a kind it does not make, such as DSA. `"host_keys": false` in the config turns this off. The Go tests have OpenSSH's own `ssh-keygen` read every key it writes.
+**SSH host keys.** A clone also keeps its point's host keys, so whoever gets one clone's key can pass for all of them. The repair makes each key in `/etc/ssh` anew, of the same kind and size, with the same comment, owner and rights, in OpenSSH's own format, and sends sshd a HUP, which makes it read them again in the same process while open sessions go on. It waits until sshd listens again. A key with a certificate beside it is kept, as a new key would not match the certificate, and so is a kind it does not make, such as DSA. `"host_keys": false` in the config turns this off. The Go tests have OpenSSH's own `ssh-keygen` read every key it writes. On a runner, a new ed25519 and RSA 4096 pair took 3.4 s, nearly all of it the RSA key; virtax gives a hook five seconds, so an image with several large RSA keys on a slow host could run out of time, and its hook would then report the keys as not renewed.
 
 A reload keeps nginx's open connections. **A restart loses what the program held only in memory**, so it happens only when the service's config names the program, and the machine needs `--when-it-ends restart`:
 
@@ -194,8 +197,9 @@ vx machine create ... --service selfsame --when-it-ends restart \
 | Node.js 24 | copied to the end | copied for 197 to 198 ms | none copied in 6,135 answers |
 | Python 3.13 | copied to the end | copied for 204 to 207 ms | none copied in 5,993 answers |
 | Redis 8 | copied to the end | copied for 254 to 271 ms | none copied in 5,900 answers |
+| Node.js 24, its own generator | copied to the end | copied for 272 to 308 ms | none copied in 6,103 answers |
 
-From [this run](https://github.com/Paulos-ui/selfsame/actions/runs/52157238680), with three clones for each way. Times count from the clone's first answer. The held clones shared no value with each other either. virtax gives a hook five seconds, then lets the clone go on without it.
+From [this run](https://github.com/Paulos-ui/selfsame/actions/runs/52157238680), with three clones for each way; the last row from [a later one](https://github.com/Paulos-ui/selfsame/actions/runs/53015807279) on virtax 0.1.27. Times count from the clone's first answer. The held clones shared no value with each other either. virtax gives a hook five seconds, then lets the clone go on without it.
 
 ## Holding the programs for a capture
 
@@ -277,6 +281,9 @@ Three ways in, from five minutes to half an hour:
 | Held for the capture, no clone gave a copied value in 24,837 answers | [repair run with a hold](https://github.com/Paulos-ui/selfsame/actions/runs/52157238680) |
 | On virtax 0.1.27, the same apps still repeat, each failure ends with its repair, and the GitHub Action fails Redis and passes the safe app | [detector run, 31 Dec](https://github.com/Paulos-ui/selfsame/actions/runs/52885546668) |
 | On virtax 0.1.27, a clone shares `/etc/machine-id` with its source, and with the repair each clone gets its own, rewritten in 2 ms; nginx and Redis pass after their repair, and held clones gave no copied value | [repair run, 31 Dec](https://github.com/Paulos-ui/selfsame/actions/runs/52887393014) |
+| An app with a generator of its own, xorshift128+, repeats its token in 5 of 5 draws in a clone; restarted by the repair in 1.4 s, it differs, and held for the capture, 3 clones gave no copied value in 6,103 answers | [detector run](https://github.com/Paulos-ui/selfsame/actions/runs/53015179807), [repair run](https://github.com/Paulos-ui/selfsame/actions/runs/53015807279), both 31 Dec |
+| In 20 minutes on 2 runners, 4,722 clones were all repaired, and none of their 1,444,500 values was given by two clones or by a clone and its source | [soak run, 31 Dec](https://github.com/Paulos-ui/selfsame/actions/runs/53016728676) |
+| An SSH image shares its machine id and both host keys with every clone; with the repair each clone gets new ed25519 and RSA 4096 keys in 3.4 s, sshd reads them on HUP, and the check passes | [repair run, 31 Dec](https://github.com/Paulos-ui/selfsame/actions/runs/53015807279) |
 
 ## How it is tested
 
@@ -288,6 +295,17 @@ Everything above ran on real virtax, installed as a single-node cluster on a fre
 | [detector](.github/workflows/detector.yml) | runs `selfsame check` on apps that must fail and one that must pass |
 | [repair](.github/workflows/repair.yml) | checks each app with and without the repair, and a machine that writes its own machine id; measures the gap with and without a hold |
 | [survey](.github/workflows/survey.yml) | 34 images, one runner each, each checked from three captures of its own, and one report |
+| [soak](.github/workflows/soak.yml) | started by hand: clones a repaired app over and over for a set time on many runners, and counts repairs and values |
+
+### The soak
+
+A handful of clones shows the repair works. The soak shows it keeps working. Each runner captures one running app with the repair, then starts clone after clone from that point, six at a time. For every clone it waits until the guest service says the repair is done, asks the app 150 times from inside the clone, keeps the values in a file of the clone's own, and removes the clone. Odd runners run the Node.js app (`crypto.randomUUID`, `crypto.randomBytes`, `Math.random`), even ones the app with its own xorshift generator. At the end one sort of all the files tells whether any value came from two clones, or from a clone and its source, which is what a clone that was not repaired would give.
+
+| Run | Runners | Clones repaired | Failed | Values compared | Given twice | Repair p50 / p99 / max |
+|---|---|---|---|---|---|---|
+| [20 minutes, 31 Dec](https://github.com/Paulos-ui/selfsame/actions/runs/53016728676) | 2 | **4,722 of 4,722** | 0 | **1,444,500** | **0** | 1.9 / 2.3 / 2.5 s |
+
+The repair time is the slowest step in each clone, here the restart of the program, and stays well inside the five seconds virtax gives a hook.
 
 Locally, without a cluster:
 
