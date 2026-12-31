@@ -19,6 +19,11 @@ setup() {
       COMMAND=(sh -c 'install -d -o mysql -g mysql /run/mysqld; docker-entrypoint.sh mariadbd; echo "mariadbd ended with code $?"; sleep 600'); PORT=3306; EXTRA=(--env MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=1) ;;
     node) IMAGE=docker.io/library/node:24-slim; COMMAND=(node -e "$(cat "$APPS/server.js")") ;;
     python) IMAGE=docker.io/library/python:3.13-slim; COMMAND=(python -c "$(cat "$APPS/server.py")") ;;
+    # Its own generator, which no list of known generators holds.
+    homemade) IMAGE=docker.io/library/node:24-slim; COMMAND=(node -e "$(cat "$APPS/homemade.js")") ;;
+    # The image makes its host keys at its first start, so every clone of a point has the same ones.
+    ssh) IMAGE=docker.io/atmoz/sftp:debian; PORT=22
+      COMMAND=(sh -c 'mkdir -p /run/sshd && exec /entrypoint selfsame:selfsame:::upload') ;;
     # Draws from the kernel every time, so it has to pass.
     python-safe) IMAGE=docker.io/library/python:3.13-slim; COMMAND=(python -c "$(grep -v getrandbits "$APPS/server.py" | sed 's/^import random, /import /')") ;;
     # Writes a machine id at its first start, as systemd does, then serves only what it draws from the kernel. So the
@@ -37,10 +42,10 @@ repair_flags() {
   local program hold=${2:+\"hold\":$2}
   case $1 in
     nginx | nginx-tls) FLAGS=(--service selfsame ${hold:+--config "selfsame={$hold}"}); return ;;
-    # Nothing to restart: the repair only writes a new /etc/machine-id.
-    identity) FLAGS=(--service selfsame); return ;;
+    # Nothing to restart: the repair only writes a new /etc/machine-id, or new host keys that sshd reads on HUP.
+    identity | ssh) FLAGS=(--service selfsame); return ;;
     redis) program=redis-server ;;
-    node) program=node ;;
+    node | homemade) program=node ;;
     python) program=python3.13 ;;
     *) echo "no repair for: $1" >&2; return 2 ;;
   esac

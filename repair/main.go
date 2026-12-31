@@ -116,6 +116,28 @@ func (s *service) renewAll(until time.Time) error {
 		}
 	}
 	var wait sync.WaitGroup
+	var keys *Result
+	if !s.config.keys && s.root != "" {
+		// Beside the programs, for an RSA key can take a while to make.
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			began := time.Now()
+			written, kept, err := renewHostKeys(s.root)
+			if err == nil && len(written) > 0 && s.root == "/" {
+				err = s.machine.reloadSSH(until)
+			}
+			for path, why := range kept {
+				log.Printf("kept %s: %s", path, why)
+			}
+			if err != nil || len(written) > 0 {
+				keys = &Result{Rule: Rule{Program: "/etc/ssh host keys", How: "rewrite"}, Renewed: err == nil, Millis: time.Since(began).Milliseconds()}
+				if err != nil {
+					keys.Why = err.Error()
+				}
+			}
+		}()
+	}
 	for i, rule := range rules {
 		wait.Add(1)
 		go func() {
@@ -129,6 +151,9 @@ func (s *service) renewAll(until time.Time) error {
 		}()
 	}
 	wait.Wait()
+	if keys != nil {
+		results = append(results, *keys)
+	}
 	s.last = results
 	var failed []string
 	for _, r := range results {

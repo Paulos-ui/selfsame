@@ -1,0 +1,109 @@
+# Clones repaired apps for as long as it is given, on many runners at once, and adds up what they gave.
+# Started by hand only: a long run takes every runner the account has.
+name: soak
+on:
+  workflow_dispatch:
+    inputs:
+      minutes: { description: Minutes of cloning on each runner, default: "20" }
+      shards: { description: "Runners, as a JSON list: odd ones run node, even ones homemade", default: "[1, 2]" }
+      parallel: { description: Clones at once on each runner, default: "6" }
+      asks: { description: Requests to each clone, default: "150" }
+permissions:
+  contents: read
+concurrency:
+  group: soak
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    defaults:
+      run: { working-directory: repair }
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@v6
+        with: { go-version-file: repair/go.mod, cache: false }
+      - run: go test -count=1 ./...
+      - run: CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o selfsame-repair .
+      - uses: actions/upload-artifact@v6
+        with: { name: selfsame-repair, path: repair/selfsame-repair }
+
+  soak:
+    needs: build
+    name: soak ${{ matrix.shard }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.shards) }}
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v7
+        with: { name: selfsame-repair, path: repair }
+      - name: Serve the repair's image on this runner
+        id: image
+        run: |
+          address=$(ip -4 route get 1.1.1.1 | sed -nE 's/.* src ([^ ]+).*/\1/p')
+          mkdir -p ~/registry
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj "/CN=$address" \
+            -addext "subjectAltName=IP:$address" -keyout ~/registry/key.pem -out ~/registry/cert.pem
+          sudo cp ~/registry/cert.pem /usr/local/share/ca-certificates/selfsame-test.crt
+          sudo update-ca-certificates
+          sudo systemctl restart docker
+          docker run -d --name registry -p 5000:5000 -v ~/registry:/certs:ro \
+            -e REGISTRY_HTTP_TLS_CERTIFICATE=/certs/cert.pem -e REGISTRY_HTTP_TLS_KEY=/certs/key.pem registry:2
+          chmod +x repair/selfsame-repair
+          docker build -t "$address:5000/selfsame-repair:test" repair
+          for i in $(seq 20); do curl -fsS "https://$address:5000/v2/" && break; sleep 1; done
+          docker push "$address:5000/selfsame-repair:test"
+          echo "name=$address:5000/selfsame-repair:test" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/virtax
+        with: { repair-image: "${{ steps.image.outputs.name }}" }
+      - name: Clone for ${{ inputs.minutes }} minutes
+        env:
+          MINUTES: ${{ inputs.minutes }}
+          PARALLEL: ${{ inputs.parallel }}
+          ASKS: ${{ inputs.asks }}
+          OUT: ${{ github.workspace }}/soak-${{ matrix.shard }}
+        run: |
+          [ $(( ${{ matrix.shard }} % 2 )) = 1 ] && app=node || app=homemade
+          bash experiments/soak/run.sh "$app"
+      - name: What virtax logged
+        if: failure()
+        run: sudo journalctl --no-pager -u 'virtax*' -n 150
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: soak-${{ matrix.shard }}
+          path: soak-${{ matrix.shard }}
+          if-no-files-found: ignore
+
+  total:
+    needs: soak
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v7
+        with: { pattern: soak-*, path: soaks }
+      - name: Add them up
+        run: |
+          jq -s '{runners: length, clones: map(.clones) | add, repaired: map(.repaired) | add, notRepaired: map(.notRepaired) | add,
+            failed: map(.failed) | add, values: map(.values) | add, shared: map(.shared) | add,
+            repairMsP99: map(.repairMs.p99) | max, repairMsMax: map(.repairMs.max) | max}' soaks/*/summary.json | tee total.json
+          {
+            echo '| Runner | App | Minutes | Clones | Repaired | Not repaired | Failed | Values | Shared | Repair p50 / p99 / max, ms |'
+            echo '|---|---|---|---|---|---|---|---|---|---|'
+            for f in soaks/*/summary.json; do
+              jq -r --arg r "$(basename "$(dirname "$f")")" '"| \($r) | \(.case) | \(.minutes) | \(.clones) | \(.repaired) | \(.notRepaired) | \(.failed) | \(.values) | \(.shared) | \(.repairMs.p50) / \(.repairMs.p99) / \(.repairMs.max) |"' "$f"
+            done
+            jq -r '"| **all \(.runners)** | | | **\(.clones)** | **\(.repaired)** | \(.notRepaired) | \(.failed) | **\(.values)** | **\(.shared)** | max \(.repairMsMax) |"' total.json
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        with: { name: soak-total, path: total.json }

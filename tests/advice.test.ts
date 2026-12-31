@@ -18,16 +18,18 @@ test("a failed check names each repeating program with the way the repair renews
   assert.match(printAdvice(advice), /vx machine create \.\.\. --service selfsame/);
 });
 
-test("a shared machine id needs only the service, and host keys and probes are named as not repaired", () => {
+test("a shared machine id or host key needs only the service, and a probe is named as not repaired", () => {
   const advice = advise(report("fail", [
     { program: "machine identity", protocol: "files", findings: [finding("/etc/machine-id", "repeated"), finding("/etc/ssh/ssh_host_ed25519_key", "repeated")] },
     { program: "ids", protocol: "probe", findings: [finding("value 1", "repeated")] },
   ]))!;
   assert.deepEqual(advice.programs, []);
   assert.equal(advice.flags, "--service selfsame");
-  assert.equal(advice.besides.length, 2);
-  assert.match(advice.besides[0]!, /ssh_host_ed25519_key/);
-  assert.match(advice.besides[1]!, /probe ids/);
+  assert.equal(advice.besides.length, 1);
+  assert.match(advice.besides[0]!, /probe ids/);
+  const keys = advise(report("fail", [{ program: "machine identity", protocol: "files", findings: [finding("/etc/ssh/ssh_host_rsa_key", "repeated")] }]))!;
+  assert.equal(keys.flags, "--service selfsame");
+  assert.deepEqual(keys.besides, []);
 });
 
 test("a check that did not fail gives no advice", () => {

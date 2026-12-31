@@ -40,6 +40,7 @@ All code here was written during the hackathon.
 - [Using it](#using-it)
 - [Check it yourself](#check-it-yourself)
 - [How it is tested](#how-it-is-tested)
+- [Related entries](#related-entries)
 - [Design decisions](#design-decisions)
 - [Limits](#limits)
 - [Repository](#repository)
@@ -94,7 +95,7 @@ What stands out:
 
 - **TLS depends on the library.** nginx and HAProxy, both on OpenSSL, send the same server random from both clones. Caddy and Traefik (Go) and Envoy (BoringSSL) did not.
 - **Databases split.** Redis, Valkey and KeyDB repeat `ACL GENPASS` passwords, and MySQL repeats the salt it uses for logins. MariaDB did not. PostgreSQL gave different values, but its clones share one `/etc/machine-id`. ClickHouse repeated a query id in one round of three.
-- **Files made once are shared.** Both SSH images give every clone the same host keys, so a client cannot tell the clones apart, and the SFTP image and PostgreSQL share `/etc/machine-id`. The repair renews the machine id; host keys are left to whoever deploys the image.
+- **Files made once are shared.** Both SSH images give every clone the same host keys, so a client cannot tell the clones apart, and the SFTP image and PostgreSQL share `/etc/machine-id`. The repair renews both: the machine id, and the host keys, which sshd then reads again.
 - **The JavaScript runtimes repeat even their secure functions.** Node.js, Bun and Deno repeat `crypto.randomUUID`. Python, Go and Java repeat only their ordinary random functions, and PHP repeated neither. Go repeated in two rounds of three.
 
 <details>
@@ -172,7 +173,9 @@ In [its second real run](https://github.com/Paulos-ui/selfsame/actions/runs/5199
 
 In [the first run](https://github.com/Paulos-ui/selfsame/actions/runs/51994342149) one Node.js clone was not renewed, because Node.js did not end when asked to. That is fixed.
 
-**Files that name the machine.** After a start from a point, the repair also writes a new `/etc/machine-id`, and the D-Bus copy of it when that is a file holding the old id. A machine with no id, or an empty or `uninitialized` one, is left alone, as systemd would make it at boot. `"machine_id": false` in the config turns this off. The check compares `/etc/machine-id`, the D-Bus copy and the SSH host keys of both twins by their SHA-256, never their contents, and lists one that is the same in both as shared. SSH host keys are only reported: they belong to whoever deploys the image.
+**Files that name the machine.** After a start from a point, the repair also writes a new `/etc/machine-id`, and the D-Bus copy of it when that is a file holding the old id. A machine with no id, or an empty or `uninitialized` one, is left alone, as systemd would make it at boot. `"machine_id": false` in the config turns this off. The check compares `/etc/machine-id`, the D-Bus copy and the SSH host keys of both twins by their SHA-256, never their contents, and lists one that is the same in both as shared.
+
+**SSH host keys.** A clone also keeps its point's host keys, so whoever gets one clone's key can pass for all of them. The repair makes each key in `/etc/ssh` anew, of the same kind and size, with the same comment, owner and rights, in OpenSSH's own format, and sends sshd a HUP, which makes it read them again in the same process while open sessions go on. It waits until sshd listens again. A key with a certificate beside it is kept, as a new key would not match the certificate, and so is a kind it does not make, such as DSA. `"host_keys": false` in the config turns this off. The Go tests have OpenSSH's own `ssh-keygen` read every key it writes.
 
 A reload keeps nginx's open connections. **A restart loses what the program held only in memory**, so it happens only when the service's config names the program, and the machine needs `--when-it-ends restart`:
 
@@ -295,6 +298,20 @@ python3 tests/test_report.py  # the experiment's report
 cd repair && go test -race ./...
 ```
 
+## Related entries
+
+Other entries in this hackathon work on the same problem from other sides. I read their READMEs before writing this; what I say of them is what they say of themselves.
+
+| Entry | What it does about copied state |
+|---|---|
+| [forkaudit](https://github.com/agadape/virtax-hackathon) | Finds known generators in a program's memory and reseeds them in place, so nothing restarts and nothing in memory is lost. It names the limit itself: the reseeding cannot see a generator a program wrote for itself, and its own `check`, which compares copies, found two of the three it tried. With `identity` it also renews the machine id and SSH host keys. |
+| [Cordon](https://github.com/danielamodu/cordon) | Rust services on the host and in the guest. It reseeds Node.js and OpenSSL and fences a clone's HTTP writes, so a clone cannot act on the world before it is safe. |
+| [virtax-seal](https://github.com/Dotman-Bei/virtax-seal) | Gives each clone an identity of its own: SPIFFE ids, a proxy that keeps secrets out of the machine, and a new machine id. |
+| [vxmeta](https://github.com/Pradumnasaraf/vxmeta) | Cloud-init style metadata per clone: its own machine id, SSH host keys and host name. |
+| [Twin Check](https://github.com/Gokuljawahar/twin-check) | Finds random state by experiment, as the Selfsame detector does. |
+
+Where Selfsame stands: the detector never asks what a program is written in or which generator it uses. It compares what two twins answer, so a generator nobody has heard of is found like any other, and the repair renews it by restarting the program. That costs what the program held in memory, which in-place reseeding keeps. The two fit together: reseed what can be reseeded, restart the rest, and check the result from the outside. To show the gap, the detector and repair runs include [an app with a generator of its own](experiments/apps/homemade.js), xorshift128+ seeded once at start.
+
 ## Design decisions
 
 - **The machine you check is asked nothing.** Asking it would use up its random state and change what you measure, so every question goes to copies.
@@ -314,7 +331,7 @@ The detector cannot see:
 - a random value that stays the same inside each twin, such as a token made once at start. It looks like a setting, so the JSON report lists it as constant. The files that name the machine are the exception: they are compared on purpose
 - values built by a program from a counter in a way that looks random. They are reported as repeating
 
-The repair renews only programs it knows how to renew: nginx by reload, others by restart, and the machine id. Every result here comes from one single-node cluster on GitHub runners. The survey, detector and clone runs of 31 December are on virtax 0.1.27, and they show the same repeats as 0.1.21; the earlier runs linked here are on 0.1.21.
+The repair renews only programs it knows how to renew: nginx by reload, others by restart, the machine id and the SSH host keys. Every result here comes from one single-node cluster on GitHub runners. The survey, detector and clone runs of 31 December are on virtax 0.1.27, and they show the same repeats as 0.1.21; the earlier runs linked here are on 0.1.21.
 
 ## Repository
 

@@ -19,12 +19,8 @@ export function advise(report: Report): Advice | undefined {
   const programs: Advice["programs"][number][] = [];
   const besides: string[] = [];
   for (const subject of repeated) {
-    if (subject.protocol === "files") {
-      const files = subject.findings.filter((one) => one.state === "repeated").map((one) => one.label);
-      const keys = files.filter((file) => file.startsWith("/etc/ssh/"));
-      if (keys.length > 0) besides.push(`${keys.join(", ")}: the same in every clone. The repair leaves host keys to whoever deploys the image; make them after a start from a point, or give each clone its own.`);
-      continue;
-    }
+    // The service renews the machine id and the SSH host keys by itself, so files need no rule.
+    if (subject.protocol === "files") continue;
     // A probe of your own has no pid: the program it asks is not known here.
     if (subject.pid === undefined) {
       besides.push(`your probe ${subject.program}: name the program it asks in the config below, with "how": "restart".`);
@@ -32,7 +28,7 @@ export function advise(report: Report): Advice | undefined {
     }
     if (!programs.some((one) => one.program === subject.program)) programs.push({ program: subject.program, how: reloads.has(subject.program) ? "reload" : "restart" });
   }
-  const identity = repeated.some((subject) => subject.protocol === "files" && subject.findings.some((one) => one.state === "repeated" && !one.label.startsWith("/etc/ssh/")));
+  const identity = repeated.some((subject) => subject.protocol === "files");
   if (programs.length === 0 && !identity) return { programs, flags: "", besides };
   const config = JSON.stringify({ programs });
   const restarts = programs.some((one) => one.how === "restart");

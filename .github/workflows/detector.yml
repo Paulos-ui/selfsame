@@ -37,6 +37,9 @@ jobs:
           - { app: python, want: 1 }
           - { app: python-safe, want: 0 }
           - { app: nginx-tls, want: 1 }
+          # A generator of the app's own, and SSH host keys made at the first start.
+          - { app: homemade, want: 1 }
+          - { app: ssh, want: 1 }
           # Not measured before, so either answer is a result.
           - { app: mariadb, want: "" }
     steps:
