@@ -26,7 +26,7 @@ func renewIdentity(root string) ([]string, error) {
 	id[6] = id[6]&0x0f | 0x40
 	id[8] = id[8]&0x3f | 0x80
 	fresh := []byte(hex.EncodeToString(id) + "\n")
-	if err := os.WriteFile(etc, fresh, 0o444); err != nil {
+	if err := replace(etc, fresh); err != nil {
 		return nil, err
 	}
 	written := []string{etc}
@@ -34,11 +34,36 @@ func renewIdentity(root string) ([]string, error) {
 	// A link to /etc/machine-id follows it already. Only a copy of the old id is written.
 	if info, err := os.Lstat(dbus); err == nil && info.Mode().IsRegular() {
 		if kept, err := os.ReadFile(dbus); err == nil && bytes.Equal(bytes.TrimSpace(kept), old) {
-			if err := os.WriteFile(dbus, fresh, 0o444); err != nil {
+			if err := replace(dbus, fresh); err != nil {
 				return written, err
 			}
 			written = append(written, dbus)
 		}
 	}
 	return written, nil
+}
+
+// replace puts content in place of a file that is usually read-only, by renaming a new file over it, so that a reader
+// never sees half an id. A file mounted from outside cannot be renamed over; that one is written in place.
+func replace(path string, content []byte) error {
+	file, err := os.CreateTemp(filepath.Dir(path), ".machine-id-")
+	if err != nil {
+		return os.WriteFile(path, content, 0o444)
+	}
+	temp := file.Name()
+	_, err = file.Write(content)
+	if closed := file.Close(); err == nil {
+		err = closed
+	}
+	if err == nil {
+		err = os.Chmod(temp, 0o444)
+	}
+	if err == nil {
+		err = os.Rename(temp, path)
+	}
+	if err != nil {
+		os.Remove(temp)
+		return os.WriteFile(path, content, 0o444)
+	}
+	return nil
 }
