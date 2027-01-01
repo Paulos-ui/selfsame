@@ -12,6 +12,7 @@ Built on <a href="https://github.com/boxd-sh/virtax">virtax</a> for the virtax h
 <a href=".github/workflows/detector.yml"><img src="https://github.com/Paulos-ui/selfsame/actions/workflows/detector.yml/badge.svg" alt="detector on virtax"></a>
 <a href=".github/workflows/repair.yml"><img src="https://github.com/Paulos-ui/selfsame/actions/workflows/repair.yml/badge.svg" alt="repair on virtax"></a>
 <a href=".github/workflows/clone-experiment.yml"><img src="https://github.com/Paulos-ui/selfsame/actions/workflows/clone-experiment.yml/badge.svg" alt="clone experiment on virtax"></a>
+<a href=".github/workflows/soak.yml"><img src="https://github.com/Paulos-ui/selfsame/actions/workflows/soak.yml/badge.svg" alt="soak on virtax"></a>
 </p>
 
 virtax can clone a running machine in a moment, memory and all. That is what makes it fast, and it is also the catch: the programs inside wake up in every clone holding the same random state their source had. Redis hands out the same passwords. nginx sends the same TLS server random to clients of different clones. Node.js gives the same `crypto.randomUUID()`. The kernel's own randomness is renewed in a clone; the programs never ask for it again.
@@ -23,6 +24,15 @@ I wanted to know how real this is, so I measured it on virtax first and built th
 - **`selfsame capture`** closes the last gap. It stops those programs just before the capture, so no clone ever answers with its source's values, and lets the source go once the point is kept.
 - **It renews what names the machine too:** a new `/etc/machine-id` and new SSH host keys in every clone.
 - **A survey** ran the check on 34 widely used images on real virtax 0.1.27, three rounds each. **17 of the 31 that started repeat random values, or files that name the machine, in a clone.**
+- **A soak** then started 705,176 clones on 20 runners for over five hours. **Every one was repaired, and none of their 208,291,145 values was given twice.**
+
+| In numbers | | From |
+|---|---|---|
+| Images surveyed on virtax 0.1.27 | 34, of which 17 of the 31 that started repeat | [survey run](https://github.com/Paulos-ui/selfsame/actions/runs/52885546673) |
+| Clones started and repaired in one soak | **705,176 of 705,176**, none failed | [soak run](https://github.com/Paulos-ui/selfsame/actions/runs/53020775587) |
+| Random values compared across those clones | **208,291,145**, none given by two clones or by a clone and its source | [soak run](https://github.com/Paulos-ui/selfsame/actions/runs/53020775587) |
+| Slowest repair in the soak | 3,982 ms, inside the 5 s virtax gives a hook | [soak run](https://github.com/Paulos-ui/selfsame/actions/runs/53020775587) |
+| Copied values from clones held for the capture | 0 in 30,940 answers, over five apps | [hold](https://github.com/Paulos-ui/selfsame/actions/runs/52157238680), [own generator](https://github.com/Paulos-ui/selfsame/actions/runs/53015807279) |
 
 All code here was written during the hackathon.
 
@@ -40,7 +50,7 @@ All code here was written during the hackathon.
 - [Holding the programs for a capture](#holding-the-programs-for-a-capture)
 - [Using it](#using-it)
 - [Check it yourself](#check-it-yourself)
-- [How it is tested](#how-it-is-tested)
+- [How it is tested](#how-it-is-tested), with [the soak](#the-soak)
 - [Related entries](#related-entries)
 - [Design decisions](#design-decisions)
 - [Limits](#limits)
@@ -283,6 +293,7 @@ Three ways in, from five minutes to half an hour:
 | On virtax 0.1.27, a clone shares `/etc/machine-id` with its source, and with the repair each clone gets its own, rewritten in 2 ms; nginx and Redis pass after their repair, and held clones gave no copied value | [repair run, 31 Dec](https://github.com/Paulos-ui/selfsame/actions/runs/52887393014) |
 | An app with a generator of its own, xorshift128+, repeats its token in 5 of 5 draws in a clone; restarted by the repair in 1.4 s, it differs, and held for the capture, 3 clones gave no copied value in 6,103 answers | [detector run](https://github.com/Paulos-ui/selfsame/actions/runs/53015179807), [repair run](https://github.com/Paulos-ui/selfsame/actions/runs/53015807279), both 31 Dec |
 | In 20 minutes on 2 runners, 4,722 clones were all repaired, and none of their 1,444,500 values was given by two clones or by a clone and its source | [soak run, 31 Dec](https://github.com/Paulos-ui/selfsame/actions/runs/53016728676) |
+| In 320 minutes on 20 runners, 705,176 clones were all repaired, and none of their 208,291,145 values was given by two clones or by a clone and its source | [soak run, 31 Dec to 1 Jan](https://github.com/Paulos-ui/selfsame/actions/runs/53020775587) |
 | An SSH image shares its machine id and both host keys with every clone; with the repair each clone gets new ed25519 and RSA 4096 keys in 3.4 s, sshd reads them on HUP, and the check passes | [repair run, 31 Dec](https://github.com/Paulos-ui/selfsame/actions/runs/53015807279) |
 
 ## How it is tested
@@ -304,8 +315,16 @@ A handful of clones shows the repair works. The soak shows it keeps working. Eac
 | Run | Runners | Clones repaired | Failed | Values compared | Given twice | Repair p50 / p99 / max |
 |---|---|---|---|---|---|---|
 | [20 minutes, 31 Dec](https://github.com/Paulos-ui/selfsame/actions/runs/53016728676) | 2 | **4,722 of 4,722** | 0 | **1,444,500** | **0** | 1.9 / 2.3 / 2.5 s |
+| [320 minutes, 31 Dec to 1 Jan](https://github.com/Paulos-ui/selfsame/actions/runs/53020775587) | 20 | **705,176 of 705,176** | 0 | **208,291,145** | **0** | 2.0 / 3.4 / 4.0 s |
 
-The repair time is the slowest step in each clone, here the restart of the program, and stays well inside the five seconds virtax gives a hook.
+The long run, by app:
+
+| App | Runners | Clones repaired | Values compared | Given twice | Repair p50, median of runners / worst p99 / max |
+|---|---|---|---|---|---|
+| Node.js 24, `crypto.randomUUID`, `crypto.randomBytes`, `Math.random` | 10 | 341,716 | 153,772,145 | 0 | 2,075 / 3,387 / 3,982 ms |
+| Node.js 24, its own xorshift128+ | 10 | 363,460 | 54,519,000 | 0 | 1,980 / 3,349 / 3,889 ms |
+
+Each runner compares its own clones, which all come from one point, with each other and with the 150 to 450 values its source gave after the capture. A clone that had not been repaired would give exactly those. The repair time is the longest step in each clone, the restart of the program; with six clones starting at once on one runner, the slowest of 705,176 took 3,982 ms, inside the five seconds virtax gives a hook. The values counted are those that came back: 55 of the 153,772,200 the Node.js clones were asked for did not, because a request now and then failed inside the clone. A value that never came back is counted as neither a pass nor a repeat. The soak does not hold the programs for the capture, so it measures the repair, not the window before it.
 
 Locally, without a cluster:
 
@@ -330,6 +349,8 @@ Other entries in this hackathon work on the same problem from other sides. I rea
 
 Where Selfsame stands: the detector never asks what a program is written in or which generator it uses. It compares what two twins answer, so a generator nobody has heard of is found like any other, and the repair renews it by restarting the program. That costs what the program held in memory, which in-place reseeding keeps. The two fit together: reseed what can be reseeded, restart the rest, and check the result from the outside. To show the gap, the detector and repair runs include [an app with a generator of its own](experiments/apps/homemade.js), xorshift128+ seeded once at start.
 
+On scale: the largest soak another entry publishes is forkaudit's, which held, reseeded and let go running programs 187,920 times while they made 108 million values. Selfsame's soak counts something else, whole clones started from a point and repaired by the guest service: 705,176 of them, with 208,291,145 values compared. Both found no value given twice.
+
 ## Design decisions
 
 - **The machine you check is asked nothing.** Asking it would use up its random state and change what you measure, so every question goes to copies.
@@ -337,6 +358,9 @@ Where Selfsame stands: the detector never asks what a program is written in or w
 - **A rehearsal before the twins.** Programs that make their random state on first use would look safe as idle twins.
 - **No network out.** A twin that can reach its source's database or peers could change them.
 - **Never pass on nothing.** If no value was random, the result is inconclusive, not a pass.
+- **Judge from the outside.** The detector compares answers, not code, so it needs no list of runtimes or generators, and it checks the repair the same way it finds the problem.
+- **Restart what cannot be reloaded.** Reseeding in place keeps a program's memory but needs to know its generator. A restart costs the memory and works for any program, which is why it is never done unless the config names the program.
+- **Count, do not sample.** The soak keeps every value of every clone and compares them all, rather than a few per clone.
 - **Hold only on request, and never forever.** The hold has a limit of 1 to 30 seconds, the source goes on by itself when it is over, and a program that cannot be renewed in a clone stays stopped: no answer is better than a copied one.
 
 More of the reasoning, with what was tried and dropped, is in [DECISIONS.md](DECISIONS.md).
@@ -356,12 +380,16 @@ The repair renews only programs it knows how to renew: nginx by reload, others b
 ```
 src/                 the detector and the capture command (TypeScript, virtax SDK)
 repair/              the guest service: repair and hold (Go)
+experiments/apps/    the test apps, the one with its own generator among them
 experiments/clone/   the first experiment that proved the problem
+experiments/detect/  the detector on real machines
+experiments/repair/  each app with and without the repair
 experiments/window/  how long a clone answers with copied values
 experiments/survey/  34 images and their report
+experiments/soak/    clone after clone, every value kept and compared
 tests/               tests on virtax's fake cluster
 docs/                the figures in this README, drawn from run data by figures.py
-.github/             virtax installed on a runner, and the four workflows
+.github/             virtax installed on a runner, and the five workflows
 action.yml           selfsame check as a GitHub Action
 ```
 
